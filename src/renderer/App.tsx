@@ -13,6 +13,7 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 export function App() {
   const [vault, setVault] = useState<VaultState | null>(null);
   const [activeNote, setActiveNote] = useState<NoteDocument | null>(null);
+  const [openTabs, setOpenTabs] = useState<NoteDocument[]>([]);
   const [content, setContent] = useState("");
   const [graph, setGraph] = useState<KnowledgeGraph>({ nodes: [], edges: [] });
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -87,6 +88,7 @@ export function App() {
       if (nextVault?.notes[0]) {
         const document = await window.noxidian.readNote(nextVault.notes[0].id);
         setActiveNote(document);
+        setOpenTabs([document]);
         setContent(document.content);
       }
       return nextVault;
@@ -107,6 +109,10 @@ export function App() {
     await runAction("Opening note", async () => {
       const document = await window.noxidian.readNote(noteId);
       setActiveNote(document);
+      setOpenTabs((current) => {
+        const withoutDuplicate = current.filter((tab) => tab.id !== document.id);
+        return [...withoutDuplicate, document];
+      });
       setContent(document.content);
       setFilters((current) => ({ ...current, focusNoteId: noteId }));
       return document;
@@ -127,6 +133,7 @@ export function App() {
     await runAction("Creating note", async () => {
       const document = await window.noxidian.createNote(noteTitle);
       setActiveNote(document);
+      setOpenTabs((current) => [...current.filter((tab) => tab.id !== document.id), document]);
       setContent(document.content);
       await refreshVault();
       await refreshGraph();
@@ -185,6 +192,7 @@ export function App() {
       if (restoredVault?.notes[0]) {
         const document = await window.noxidian.readNote(restoredVault.notes[0].id);
         setActiveNote(document);
+        setOpenTabs([document]);
         setContent(document.content);
         setGraphLayout(await window.noxidian.getGraphLayout());
       }
@@ -209,6 +217,7 @@ export function App() {
       try {
         const saved = await window.noxidian.writeNote(activeNote.id, content);
         setActiveNote(saved);
+        setOpenTabs((current) => current.map((tab) => tab.id === saved.id ? saved : tab));
         await refreshVault();
         await refreshGraph();
         setSaveState("saved");
@@ -243,6 +252,21 @@ export function App() {
     }
     setIsCreateNoteOpen(false);
     await createNote(title);
+  };
+
+  const activateTab = async (noteId: NoteId) => {
+    await openNote(noteId);
+  };
+
+  const closeTab = async (noteId: NoteId) => {
+    const nextTabs = openTabs.filter((tab) => tab.id !== noteId);
+    setOpenTabs(nextTabs);
+    if (activeNote?.id !== noteId) {
+      return;
+    }
+    const nextActive = nextTabs[nextTabs.length - 1] || null;
+    setActiveNote(nextActive);
+    setContent(nextActive?.content || "");
   };
 
   const commands = useMemo<CommandItem[]>(() => [
@@ -306,8 +330,15 @@ export function App() {
       />
       <section className="workbench">
         <SearchPanel results={searchResults} onSearch={runSearch} onOpenNote={openNote} />
+        <TabBar
+          tabs={openTabs}
+          activeNoteId={activeNote?.id}
+          onActivate={activateTab}
+          onClose={closeTab}
+        />
         <EditorPane
           note={activeNote}
+          notes={vault.notes}
           content={content}
           mode={mode}
           saveState={saveState}
@@ -348,6 +379,26 @@ export function App() {
         )}
       </aside>
     </main>
+  );
+}
+
+function TabBar({ tabs, activeNoteId, onActivate, onClose }: { tabs: NoteDocument[]; activeNoteId?: NoteId; onActivate(noteId: NoteId): void; onClose(noteId: NoteId): void }) {
+  if (tabs.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="tab-bar">
+      {tabs.map((tab) => (
+        <button key={tab.id} className={tab.id === activeNoteId ? "tab active" : "tab"} onClick={() => onActivate(tab.id)}>
+          <span>{tab.title}</span>
+          <i onClick={(event) => {
+            event.stopPropagation();
+            onClose(tab.id);
+          }}>x</i>
+        </button>
+      ))}
+    </div>
   );
 }
 

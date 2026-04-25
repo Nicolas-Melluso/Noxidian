@@ -1,4 +1,103 @@
-import type { GraphFilters, NoteId, VaultState } from "../../shared/types";
+import type { CSSProperties } from "react";
+import type { GraphFilters, NoteId, NoteSummary, VaultState } from "../../shared/types";
+
+interface FolderTreeNode {
+  name: string;
+  path: string;
+  folders: FolderTreeNode[];
+  notes: NoteSummary[];
+}
+
+function createFolderNode(name: string, path: string): FolderTreeNode {
+  return {
+    name,
+    path,
+    folders: [],
+    notes: [],
+  };
+}
+
+function getOrCreateFolder(parent: FolderTreeNode, name: string): FolderTreeNode {
+  const path = parent.path ? `${parent.path}/${name}` : name;
+  let folder = parent.folders.find((child) => child.name === name);
+
+  if (!folder) {
+    folder = createFolderNode(name, path);
+    parent.folders.push(folder);
+  }
+
+  return folder;
+}
+
+function buildFolderTree(notes: NoteSummary[]): FolderTreeNode {
+  const root = createFolderNode("root", "");
+
+  for (const note of notes) {
+    const folders = note.folder.split("/").filter(Boolean);
+    const parent = folders.reduce((node, folderName) => getOrCreateFolder(node, folderName), root);
+    parent.notes.push(note);
+  }
+
+  sortFolderTree(root);
+  return root;
+}
+
+function sortFolderTree(folder: FolderTreeNode) {
+  folder.folders.sort((left, right) => left.name.localeCompare(right.name));
+  folder.notes.sort((left, right) => left.title.localeCompare(right.title));
+
+  for (const child of folder.folders) {
+    sortFolderTree(child);
+  }
+}
+
+interface FolderBranchProps {
+  folder: FolderTreeNode;
+  activeNoteId?: NoteId;
+  depth: number;
+  onOpenNote(noteId: NoteId): void;
+}
+
+function FolderBranch(props: FolderBranchProps) {
+  const noteCount = props.folder.notes.length;
+  const childNoteCount = props.folder.folders.reduce((count, folder) => count + countFolderNotes(folder), noteCount);
+
+  return (
+    <div className="folder-branch">
+      <div className="folder-row" style={{ "--depth": props.depth } as CSSProperties}>
+        <span className="folder-caret">v</span>
+        <span className="folder-name">{props.folder.name}</span>
+        <span className="folder-count">{childNoteCount}</span>
+      </div>
+
+      {props.folder.notes.map((note) => (
+        <button
+          key={note.id}
+          className={note.id === props.activeNoteId ? "note-link active" : "note-link"}
+          style={{ "--depth": props.depth + 1 } as CSSProperties}
+          onClick={() => props.onOpenNote(note.id)}
+        >
+          <span>{note.title}</span>
+          <small>{note.relativePath}</small>
+        </button>
+      ))}
+
+      {props.folder.folders.map((folder) => (
+        <FolderBranch
+          key={folder.path}
+          folder={folder}
+          activeNoteId={props.activeNoteId}
+          depth={props.depth + 1}
+          onOpenNote={props.onOpenNote}
+        />
+      ))}
+    </div>
+  );
+}
+
+function countFolderNotes(folder: FolderTreeNode): number {
+  return folder.notes.length + folder.folders.reduce((count, child) => count + countFolderNotes(child), 0);
+}
 
 interface SidebarProps {
   vault: VaultState;
@@ -13,6 +112,8 @@ interface SidebarProps {
 }
 
 export function Sidebar(props: SidebarProps) {
+  const folderTree = buildFolderTree(props.vault.notes);
+
   return (
     <aside className="sidebar">
       <div className="brand-row">
@@ -61,17 +162,21 @@ export function Sidebar(props: SidebarProps) {
         </label>
       </div>
 
-      <nav className="note-list">
-        {props.vault.notes.map((note) => (
-          <button
-            key={note.id}
-            className={note.id === props.activeNoteId ? "note-link active" : "note-link"}
-            onClick={() => props.onOpenNote(note.id)}
-          >
-            <span>{note.title}</span>
-            <small>{note.folder || "root"}</small>
-          </button>
-        ))}
+      <nav className="file-explorer" aria-label="File explorer">
+        <div className="pane-heading">
+          <span>Files</span>
+          <small>{props.vault.notes.length}</small>
+        </div>
+        {props.vault.notes.length > 0 ? (
+          <FolderBranch
+            folder={folderTree}
+            activeNoteId={props.activeNoteId}
+            depth={0}
+            onOpenNote={props.onOpenNote}
+          />
+        ) : (
+          <p className="empty-note-list">No notes yet</p>
+        )}
       </nav>
     </aside>
   );

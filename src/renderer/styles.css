@@ -218,17 +218,65 @@ input {
   padding: 0 10px;
 }
 
-.note-list {
+.file-explorer {
   display: grid;
   gap: 6px;
+  align-content: start;
   min-height: 0;
   overflow: auto;
+}
+
+.pane-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 4px;
+  color: #93a4b8;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pane-heading small {
+  color: #6f8196;
+  font-weight: 600;
+}
+
+.folder-branch {
+  display: grid;
+  gap: 4px;
+}
+
+.folder-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 8px 0 calc(8px + (var(--depth) * 14px));
+  border-radius: 6px;
+  color: #a99696;
+  font-size: 12px;
+}
+
+.folder-caret {
+  color: #ff5a5f;
+  font-size: 10px;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-count {
+  color: #6f8196;
+  font-size: 11px;
 }
 
 .note-link {
   display: grid;
   min-height: 54px;
-  padding: 10px;
+  padding: 10px 10px 10px calc(10px + (var(--depth, 0) * 14px));
   text-align: left;
 }
 
@@ -247,11 +295,65 @@ input {
   background: #2a0d12;
 }
 
+.empty-note-list {
+  margin: 4px 0 0;
+  color: #6f8196;
+  font-size: 12px;
+}
+
 .workbench {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   background: #08080a;
+}
+
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 8px 10px 0;
+  border-bottom: 1px solid #1f2935;
+  background: #0b090b;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 190px;
+  min-width: 118px;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.tab.active {
+  border-color: #e34b4b;
+  background: #1d0d11;
+}
+
+.tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab i {
+  display: grid;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 4px;
+  color: #a99696;
+  font-style: normal;
+}
+
+.tab i:hover {
+  background: #32151b;
+  color: #fff;
 }
 
 .search-panel {
@@ -384,6 +486,55 @@ textarea {
   font-family: "Cascadia Code", Consolas, monospace;
   font-size: 14px;
   line-height: 1.65;
+}
+
+.editor-input-wrap {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.wiki-autocomplete {
+  position: absolute;
+  z-index: 30;
+  display: grid;
+  width: min(300px, calc(100% - 24px));
+  max-height: 244px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid #3a2529;
+  border-radius: 8px;
+  background: #100b0d;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.44);
+}
+
+.wiki-autocomplete button {
+  display: grid;
+  gap: 3px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-color: transparent;
+  text-align: left;
+}
+
+.wiki-autocomplete button.selected,
+.wiki-autocomplete button:hover {
+  border-color: #e34b4b;
+  background: #2a0d12;
+}
+
+.wiki-autocomplete strong,
+.wiki-autocomplete span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-autocomplete span {
+  color: #a99696;
+  font-size: 12px;
 }
 
 .markdown-preview {
