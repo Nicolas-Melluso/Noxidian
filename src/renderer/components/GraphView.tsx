@@ -62,6 +62,7 @@ export function GraphView(props: GraphViewProps) {
   const selectedNode = props.graph.nodes.find((node) => node.id === selectedNodeId) || null;
   const noteCount = props.graph.nodes.filter((node) => node.kind === "note").length;
   const headingCount = props.graph.nodes.length - noteCount;
+  const nodeStats = useMemo(() => buildNodeStats(props.graph.edges, selectedNodeId), [props.graph.edges, selectedNodeId]);
 
   useEffect(() => {
     setPositions((current) => {
@@ -231,7 +232,7 @@ export function GraphView(props: GraphViewProps) {
       <header className="graph-header">
         <div>
           <p className="eyebrow">ACTIVE GRAPH</p>
-          <h2>{noteCount} notes · {headingCount} headings</h2>
+          <h2>{noteCount} notes | {headingCount} headings</h2>
         </div>
         <div className="graph-actions">
           <button onClick={() => props.onCreateNote()}>New</button>
@@ -269,23 +270,26 @@ export function GraphView(props: GraphViewProps) {
           </defs>
           <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}>
             {props.graph.edges.map((edge) => (
-              <GraphEdgeLine key={edge.id} edge={edge} layout={visiblePositions} />
+              <GraphEdgeLine key={edge.id} edge={edge} layout={visiblePositions} selectedNodeId={selectedNodeId} />
             ))}
             {props.graph.nodes.map((node) => {
               const point = visiblePositions.get(node.id) || { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
               const isActive = node.noteId === props.activeNoteId;
               const isSelected = node.id === selectedNodeId;
+              const isNeighbor = nodeStats.neighbors.has(node.id);
+              const isDimmed = Boolean(selectedNodeId) && !isSelected && !isNeighbor;
               const isExpanded = props.expandedNoteIds.includes(node.noteId);
+              const radius = node.kind === "note" ? 21 + Math.min(nodeStats.degree.get(node.id) || 0, 7) * 2.2 : 13;
               return (
                 <g
                   key={node.id}
-                  className={`graph-node ${node.kind} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}
+                  className={`graph-node ${node.kind} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""} ${isNeighbor ? "neighbor" : ""} ${isDimmed ? "dimmed" : ""}`}
                   transform={`translate(${point.x} ${point.y})`}
                   onPointerDown={(event) => handleNodePointerDown(event, node)}
                   onClick={() => handleNodeClick(node)}
                   onDoubleClick={() => handleNodeDoubleClick(node)}
                 >
-                  <circle r={node.kind === "note" ? 25 : 13} filter={isActive || isSelected ? "url(#nodeGlow)" : undefined} />
+                  <circle r={radius} filter={isActive || isSelected || isNeighbor ? "url(#nodeGlow)" : undefined} />
                   {node.kind === "note" && <circle className="node-core" r="8" />}
                   <text y={node.kind === "note" ? 44 : 31}>{node.label}</text>
                   {node.kind === "note" && (
@@ -322,8 +326,9 @@ export function GraphView(props: GraphViewProps) {
             <p className="eyebrow">AI SUGGESTIONS</p>
             {props.suggestions.map((suggestion) => (
               <button key={`${suggestion.source}-${suggestion.target}`} onClick={() => props.onAcceptSuggestion(suggestion)}>
-                <strong>{suggestion.source} → {suggestion.target}</strong>
+                <strong>{suggestion.source} -&gt; {suggestion.target}</strong>
                 <span>{suggestion.reason}</span>
+                <em>Click to create this link</em>
               </button>
             ))}
           </div>
@@ -331,13 +336,13 @@ export function GraphView(props: GraphViewProps) {
       </div>
 
       <footer className="graph-footer">
-        {linkSource ? <span>Choose a target note for {linkSource}</span> : <span>Drag nodes · wheel to zoom · drag empty space to pan · double click note to expand</span>}
+        {linkSource ? <span>Choose a target note for {linkSource}</span> : <span>Drag nodes | wheel to zoom | drag empty space to pan | double click note to expand</span>}
       </footer>
     </aside>
   );
 }
 
-function GraphEdgeLine({ edge, layout }: { edge: GraphEdge; layout: Map<string, Point> }) {
+function GraphEdgeLine({ edge, layout, selectedNodeId }: { edge: GraphEdge; layout: Map<string, Point>; selectedNodeId: string | null }) {
   const source = layout.get(edge.source);
   const target = layout.get(edge.target);
   if (!source || !target) {
@@ -355,7 +360,7 @@ function GraphEdgeLine({ edge, layout }: { edge: GraphEdge; layout: Map<string, 
   };
   return (
     <path
-      className={`graph-edge ${edge.kind}`}
+      className={`graph-edge ${edge.kind} ${selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId) ? "connected" : ""} ${selectedNodeId && edge.source !== selectedNodeId && edge.target !== selectedNodeId ? "dimmed" : ""}`}
       d={`M ${source.x} ${source.y} Q ${control.x} ${control.y} ${target.x} ${target.y}`}
     />
   );
@@ -408,4 +413,20 @@ function hash(value: string): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function buildNodeStats(edges: GraphEdge[], selectedNodeId: string | null): { degree: Map<string, number>; neighbors: Set<string> } {
+  const degree = new Map<string, number>();
+  const neighbors = new Set<string>();
+  for (const edge of edges) {
+    degree.set(edge.source, (degree.get(edge.source) || 0) + 1);
+    degree.set(edge.target, (degree.get(edge.target) || 0) + 1);
+    if (selectedNodeId && edge.source === selectedNodeId) {
+      neighbors.add(edge.target);
+    }
+    if (selectedNodeId && edge.target === selectedNodeId) {
+      neighbors.add(edge.source);
+    }
+  }
+  return { degree, neighbors };
 }

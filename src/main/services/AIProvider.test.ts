@@ -29,4 +29,14 @@ describe("HeuristicAIProvider", () => {
       })
     ]);
   });
+
+  it("explains when a source note is isolated", async () => {
+    const provider = new HeuristicAIProvider();
+    const suggestions = await provider.suggestLinks("Lonely", [
+      note({ id: "Lonely", title: "Lonely", tags: ["graph"], content: "Graph workspace idea." }),
+      note({ id: "Graph", title: "Graph", tags: ["graph"], content: "Graph workspace." })
+    ]);
+
+    expect(suggestions[0].reason).toContain("isolated");
+  });
 });

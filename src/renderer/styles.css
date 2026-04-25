@@ -468,6 +468,15 @@ textarea {
   opacity: 0.76;
 }
 
+.graph-edge.connected {
+  opacity: 1;
+  stroke-width: 2.6;
+}
+
+.graph-edge.dimmed {
+  opacity: 0.16;
+}
+
 .graph-edge.manual {
   stroke: #ff9b54;
   stroke-width: 2;
@@ -517,6 +526,14 @@ textarea {
 .graph-node.selected circle {
   stroke: #ffd3d3;
   stroke-width: 3;
+}
+
+.graph-node.neighbor circle {
+  stroke: #ff9b54;
+}
+
+.graph-node.dimmed {
+  opacity: 0.28;
 }
 
 .graph-node.heading circle {
@@ -599,6 +616,13 @@ textarea {
   color: #a99696;
   font-size: 12px;
   line-height: 1.35;
+}
+
+.suggestions-panel em {
+  color: #ff9b54;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
 }
 
 .graph-footer {

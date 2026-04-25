@@ -29,6 +29,7 @@ export class HeuristicAIProvider implements AIProvider {
     }
 
     const existingTargets = new Set(source.links.map((link) => normalizeNoteId(link.target)));
+    const inboundCount = notes.filter((note) => note.links.some((link) => normalizeNoteId(link.target) === source.id)).length;
     const sourceTerms = termsFor(source);
 
     return notes
@@ -38,10 +39,12 @@ export class HeuristicAIProvider implements AIProvider {
         const targetTerms = termsFor(target);
         const sharedTerms = Array.from(sourceTerms).filter((term) => targetTerms.has(term));
         const titleMention = source.content.toLowerCase().includes(target.title.toLowerCase()) ? 3 : 0;
-        const score = sharedTags.length * 4 + Math.min(sharedTerms.length, 8) + titleMention;
+        const orphanBoost = existingTargets.size === 0 && inboundCount === 0 ? 2 : 0;
+        const score = sharedTags.length * 4 + Math.min(sharedTerms.length, 8) + titleMention + orphanBoost;
         return {
           target,
           score,
+          isSourceOrphan: orphanBoost > 0,
           sharedTags,
           sharedTerms: sharedTerms.slice(0, 5)
         };
@@ -52,7 +55,7 @@ export class HeuristicAIProvider implements AIProvider {
       .map((candidate) => ({
         source: source.id,
         target: candidate.target.id,
-        reason: reasonFor(candidate.sharedTags, candidate.sharedTerms)
+        reason: reasonFor(candidate.sharedTags, candidate.sharedTerms, candidate.isSourceOrphan)
       }));
   }
 
@@ -68,20 +71,21 @@ export class HeuristicAIProvider implements AIProvider {
   }
 }
 
-function reasonFor(sharedTags: string[], sharedTerms: string[]): string {
+function reasonFor(sharedTags: string[], sharedTerms: string[], isSourceOrphan: boolean): string {
+  const prefix = isSourceOrphan ? "This note is isolated. " : "";
   if (sharedTags.length > 0 && sharedTerms.length > 0) {
-    return `Shared tags ${sharedTags.join(", ")} and concepts ${sharedTerms.join(", ")}`;
+    return `${prefix}Shared tags ${sharedTags.join(", ")} and concepts ${sharedTerms.join(", ")}`;
   }
   if (sharedTags.length > 0) {
-    return `Shared tags ${sharedTags.join(", ")}`;
+    return `${prefix}Shared tags ${sharedTags.join(", ")}`;
   }
-  return `Shared concepts ${sharedTerms.join(", ")}`;
+  return `${prefix}Shared concepts ${sharedTerms.join(", ")}`;
 }
 
 function termsFor(note: NoteDocument): Set<string> {
   const text = `${note.title} ${note.headings.map((heading) => heading.text).join(" ")} ${note.content}`.toLowerCase();
   const terms = new Set<string>();
-  for (const match of text.matchAll(/[a-záéíóúñ0-9]{4,}/gi)) {
+  for (const match of text.matchAll(/[\p{L}0-9]{4,}/gu)) {
     const term = match[0].toLowerCase();
     if (!STOP_WORDS.has(term)) {
       terms.add(term);
