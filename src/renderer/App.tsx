@@ -24,6 +24,7 @@ export function App() {
   const [expandedNoteIds, setExpandedNoteIds] = useState<NoteId[]>([]);
   const [filters, setFilters] = useState<GraphFilters>({ groupBy: "tag", depth: 2 });
   const [mode, setMode] = useState<"edit" | "split" | "preview">("split");
+  const [rightPanel, setRightPanel] = useState<"graph" | "roadmap">("graph");
 
   const allTags = useMemo(() => Array.from(new Set(vault?.notes.flatMap((note) => note.tags) || [])).sort(), [vault]);
   const allFolders = useMemo(() => Array.from(new Set(vault?.notes.map((note) => note.folder).filter(Boolean) || [])).sort(), [vault]);
@@ -281,27 +282,67 @@ export function App() {
           onOpenBacklink={openNote}
         />
       </section>
-      <GraphView
-        graph={graph}
-        layout={graphLayout}
-        activeNoteId={activeNote?.id}
-        expandedNoteIds={expandedNoteIds}
-        suggestions={suggestions}
-        onOpenNote={openNote}
-        onCreateNote={createNote}
-        onCreateLink={createGraphLink}
-        onSaveLayout={saveGraphLayout}
-        onSuggestLinks={loadSuggestions}
-        onAcceptSuggestion={acceptSuggestion}
-        onFocusNote={(noteId) => setFilters((current) => ({ ...current, focusNoteId: noteId, depth: 1 }))}
-        onClearFocus={() => setFilters((current) => ({ ...current, focusNoteId: undefined }))}
-        onToggleExpand={(noteId) =>
-          setExpandedNoteIds((current) =>
-            current.includes(noteId) ? current.filter((id) => id !== noteId) : [...current, noteId]
-          )
-        }
-      />
+      <aside className="right-panel">
+        <div className="right-panel-tabs">
+          <button className={rightPanel === "graph" ? "selected" : ""} onClick={() => setRightPanel("graph")}>Graph</button>
+          <button className={rightPanel === "roadmap" ? "selected" : ""} onClick={() => setRightPanel("roadmap")}>Roadmap</button>
+        </div>
+        {rightPanel === "graph" ? (
+          <GraphView
+            graph={graph}
+            layout={graphLayout}
+            activeNoteId={activeNote?.id}
+            expandedNoteIds={expandedNoteIds}
+            suggestions={suggestions}
+            onOpenNote={openNote}
+            onCreateNote={createNote}
+            onCreateLink={createGraphLink}
+            onSaveLayout={saveGraphLayout}
+            onSuggestLinks={loadSuggestions}
+            onAcceptSuggestion={acceptSuggestion}
+            onFocusNote={(noteId) => setFilters((current) => ({ ...current, focusNoteId: noteId, depth: 1 }))}
+            onClearFocus={() => setFilters((current) => ({ ...current, focusNoteId: undefined }))}
+            onToggleExpand={(noteId) =>
+              setExpandedNoteIds((current) =>
+                current.includes(noteId) ? current.filter((id) => id !== noteId) : [...current, noteId]
+              )
+            }
+          />
+        ) : (
+          <RoadmapPanel />
+        )}
+      </aside>
     </main>
+  );
+}
+
+function RoadmapPanel() {
+  const phases = [
+    ["Mind Graph", "Named graph views, clusters, multi-select, drag-to-link handles, semantic coloring, minimap."],
+    ["Trustworthy Editor", "Command palette, hotkeys, full Markdown rendering, rename with link rewriting, safer file operations."],
+    ["Useful AI", "Embeddings, duplicate concepts, orphan notes, bridge notes, neighborhood summaries, reviewable changes."],
+    ["MCP Layer", "Strict tool schemas, read/write tools, permissions, external agents that respect local-first data."],
+    ["Scale", "Incremental indexing, file watching, graph LOD, worker threads, large-vault performance budgets."],
+    ["Productization", "Installer, onboarding vault, crash-safe writes, backups, visual smoke tests, releases."]
+  ];
+
+  return (
+    <section className="roadmap-panel">
+      <p className="eyebrow">LONG ROADMAP</p>
+      <h2>Better for visual thinking</h2>
+      <p className="roadmap-intro">Noxidian should beat generic note apps by making dense knowledge spatial, manipulable, and agent-readable without giving up local Markdown.</p>
+      <div className="roadmap-list">
+        {phases.map(([title, body], index) => (
+          <article key={title}>
+            <span>{String(index + 1).padStart(2, "0")}</span>
+            <div>
+              <h3>{title}</h3>
+              <p>{body}</p>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
