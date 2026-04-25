@@ -4,7 +4,7 @@
 
 Noxidian should become a local-first thinking environment where Markdown is the storage layer, the graph is the primary manipulation surface, and AI/MCP are optional intelligence layers that help the user see, connect, restructure, and extend their knowledge.
 
-The goal is not to clone Obsidian feature-for-feature. The goal is to become better for people who want to think through dense personal knowledge visually and with agentic assistance.
+The goal is to build an original editor for people who want to think through dense personal knowledge visually and with agentic assistance, while preserving plain Markdown files and local ownership.
 
 ## Phase 0: Foundation Already Landed
 
@@ -108,7 +108,7 @@ The goal is not to clone Obsidian feature-for-feature. The goal is to become bet
 - Add visual smoke tests for core workflows.
 - Add release checklist and changelog.
 
-## Phase 8: Better Than Obsidian For This Niche
+## Phase 8: Graph-Centric Markdown Workflows
 
 - Make graph manipulation a first-class editing experience, not a secondary visualization.
 - Make AI suggestions spatial and reviewable directly on the graph.

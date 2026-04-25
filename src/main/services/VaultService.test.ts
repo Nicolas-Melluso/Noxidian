@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -56,5 +56,51 @@ describe("VaultService", () => {
     expect(layout.positions.Alpha).toEqual({ x: 120, y: 240 });
     expect(layout.viewport).toEqual({ x: 10, y: -20, scale: 1.4 });
     expect(layout.views?.[0]?.name).toBe("Main");
+  });
+
+  it("recovers from corrupt metadata and quarantines the bad JSON", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "noxidian-"));
+    await writeFile(path.join(tempDir, "Alpha.md"), "# Alpha\n", "utf8");
+    await mkdir(path.join(tempDir, ".noxidian"), { recursive: true });
+    await writeFile(path.join(tempDir, ".noxidian", "relations.json"), "{bad", "utf8");
+
+    const service = new VaultService();
+    await service.open(tempDir);
+
+    expect(await service.readManualRelations()).toEqual([]);
+    const metadataFiles = await readdir(path.join(tempDir, ".noxidian"));
+    expect(metadataFiles.some((file) => file.startsWith("relations.json.corrupt-"))).toBe(true);
+  });
+
+  it("refreshes stale cached notes after external disk edits", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "noxidian-"));
+    const notePath = path.join(tempDir, "Alpha.md");
+    await writeFile(notePath, "# Alpha\n\nFirst\n", "utf8");
+
+    const service = new VaultService();
+    await service.open(tempDir);
+    expect((await service.readNote("Alpha")).content).toContain("First");
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await writeFile(notePath, "# Alpha\n\nSecond\n", "utf8");
+
+    expect((await service.readNote("Alpha")).content).toContain("Second");
+  });
+
+  it("serializes concurrent manual relation writes", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "noxidian-"));
+    const service = new VaultService();
+    await service.open(tempDir);
+    await service.createNote("Alpha");
+    await service.createNote("Beta");
+    await service.createNote("Gamma");
+
+    await Promise.all([
+      service.addManualRelation("Alpha", "Beta"),
+      service.addManualRelation("Beta", "Gamma"),
+      service.addManualRelation("Alpha", "Gamma")
+    ]);
+
+    expect(await service.readManualRelations()).toHaveLength(3);
   });
 });

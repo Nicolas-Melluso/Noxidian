@@ -1,7 +1,8 @@
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { GraphLayout, ManualRelation, NoteDocument, NoteId, NoteSummary, VaultConfig, VaultState } from "../../shared/types.js";
 import { IndexService, normalizeNoteId } from "./IndexService.js";
+import { atomicWriteText, readJsonFile, writeJsonFile } from "./PersistenceStore.js";
 
 const NOXIDIAN_DIR = ".noxidian";
 const CONFIG_FILE = "config.json";
@@ -13,13 +14,22 @@ export class VaultService {
   private rootPath: string | null = null;
   private readonly indexService = new IndexService();
   private readonly documents = new Map<NoteId, NoteDocument>();
+  private relationQueue: Promise<ManualRelation[]> = Promise.resolve([]);
 
   async open(rootPath: string): Promise<VaultState> {
-    this.rootPath = path.resolve(rootPath);
-    await mkdir(path.join(this.rootPath, NOXIDIAN_DIR), { recursive: true });
-    await mkdir(path.join(this.rootPath, ATTACHMENTS_DIR), { recursive: true });
-    await this.ensureConfig();
-    return this.refreshIndex();
+    const nextRootPath = path.resolve(rootPath);
+    await mkdir(path.join(nextRootPath, NOXIDIAN_DIR), { recursive: true });
+    await mkdir(path.join(nextRootPath, ATTACHMENTS_DIR), { recursive: true });
+    const config = await this.ensureConfig(nextRootPath);
+    const documents = await this.loadDocuments(nextRootPath);
+
+    this.rootPath = nextRootPath;
+    this.documents.clear();
+    for (const document of documents.values()) {
+      this.documents.set(document.id, document);
+    }
+
+    return this.toState(config);
   }
 
   async current(): Promise<VaultState | null> {
@@ -31,15 +41,10 @@ export class VaultService {
 
   async refreshIndex(): Promise<VaultState> {
     const rootPath = this.requireRoot();
+    const documents = await this.loadDocuments(rootPath);
     this.documents.clear();
-    const markdownFiles = await this.listMarkdownFiles(rootPath);
-
-    for (const filePath of markdownFiles) {
-      const relativePath = toPosix(path.relative(rootPath, filePath));
-      const id = normalizeNoteId(relativePath);
-      const fileStat = await stat(filePath);
-      const content = await readFile(filePath, "utf8");
-      this.documents.set(id, this.indexService.buildDocument(id, relativePath, content, fileStat.mtime.toISOString()));
+    for (const document of documents.values()) {
+      this.documents.set(document.id, document);
     }
 
     return this.toState();
@@ -51,13 +56,13 @@ export class VaultService {
 
   async readNote(noteId: NoteId): Promise<NoteDocument> {
     const normalized = normalizeNoteId(noteId);
-    const existing = this.documents.get(normalized);
-    if (existing) {
-      return existing;
-    }
     const relativePath = `${normalized}.md`;
     const filePath = this.safePath(relativePath);
     const fileStat = await stat(filePath);
+    const existing = this.documents.get(normalized);
+    if (existing && Math.abs(fileStat.mtime.getTime() - Date.parse(existing.updatedAt)) < 2) {
+      return existing;
+    }
     const content = await readFile(filePath, "utf8");
     const document = this.indexService.buildDocument(normalized, relativePath, content, fileStat.mtime.toISOString());
     this.documents.set(normalized, document);
@@ -69,7 +74,7 @@ export class VaultService {
     const relativePath = `${normalized}.md`;
     const filePath = this.safePath(relativePath);
     await mkdir(path.dirname(filePath), { recursive: true });
-    await writeFile(filePath, content, "utf8");
+    await atomicWriteText(filePath, content);
     const fileStat = await stat(filePath);
     const document = this.indexService.buildDocument(normalized, relativePath, content, fileStat.mtime.toISOString());
     this.documents.set(normalized, document);
@@ -86,36 +91,36 @@ export class VaultService {
 
   async readManualRelations(): Promise<ManualRelation[]> {
     try {
-      const content = await readFile(this.safeMetaPath(RELATIONS_FILE), "utf8");
-      const parsed = JSON.parse(content) as ManualRelation[];
-      return Array.isArray(parsed) ? parsed : [];
+      return readJsonFile(this.safeMetaPath(RELATIONS_FILE), [], validateRelations);
     } catch {
       return [];
     }
   }
 
   async addManualRelation(source: NoteId, target: NoteId, label?: string): Promise<ManualRelation[]> {
-    const relations = await this.readManualRelations();
-    const normalizedSource = normalizeNoteId(source);
-    const normalizedTarget = normalizeNoteId(target);
-    const exists = relations.some((relation) => relation.source === normalizedSource && relation.target === normalizedTarget);
-    if (!exists && normalizedSource !== normalizedTarget) {
-      relations.push({
-        source: normalizedSource,
-        target: normalizedTarget,
-        label,
-        createdAt: new Date().toISOString()
-      });
-      await writeFile(this.safeMetaPath(RELATIONS_FILE), JSON.stringify(relations, null, 2), "utf8");
-    }
-    return relations;
+    const next = this.relationQueue.then(async () => {
+      const relations = await this.readManualRelations();
+      const normalizedSource = normalizeNoteId(source);
+      const normalizedTarget = normalizeNoteId(target);
+      const exists = relations.some((relation) => relation.source === normalizedSource && relation.target === normalizedTarget);
+      if (!exists && normalizedSource !== normalizedTarget) {
+        relations.push({
+          source: normalizedSource,
+          target: normalizedTarget,
+          label,
+          createdAt: new Date().toISOString()
+        });
+        await writeJsonFile(this.safeMetaPath(RELATIONS_FILE), relations);
+      }
+      return relations;
+    }, async () => this.readManualRelations());
+    this.relationQueue = next;
+    return next;
   }
 
   async readGraphLayout(): Promise<GraphLayout> {
     try {
-      const content = await readFile(this.safeMetaPath(LAYOUT_FILE), "utf8");
-      const parsed = JSON.parse(content) as GraphLayout;
-      return parsed && parsed.positions ? parsed : emptyLayout();
+      return readJsonFile(this.safeMetaPath(LAYOUT_FILE), emptyLayout(), validateLayout);
     } catch {
       return emptyLayout();
     }
@@ -128,40 +133,48 @@ export class VaultService {
       views: layout.views || [],
       updatedAt: new Date().toISOString()
     };
-    await writeFile(this.safeMetaPath(LAYOUT_FILE), JSON.stringify(nextLayout, null, 2), "utf8");
+    await writeJsonFile(this.safeMetaPath(LAYOUT_FILE), nextLayout);
     return nextLayout;
   }
 
-  private async toState(): Promise<VaultState> {
+  private async toState(config?: VaultConfig): Promise<VaultState> {
     const rootPath = this.requireRoot();
-    const config = await this.ensureConfig();
+    const nextConfig = config ?? await this.ensureConfig(rootPath);
     return {
       rootPath,
-      config,
+      config: nextConfig,
       notes: this.getDocuments().map(toSummary)
     };
   }
 
-  private async ensureConfig(): Promise<VaultConfig> {
-    const configPath = this.safeMetaPath(CONFIG_FILE);
-    try {
-      return JSON.parse(await readFile(configPath, "utf8")) as VaultConfig;
-    } catch {
-      const now = new Date().toISOString();
-      const config: VaultConfig = {
-        name: path.basename(this.requireRoot()),
-        createdAt: now,
-        updatedAt: now
-      };
-      await writeFile(configPath, JSON.stringify(config, null, 2), "utf8");
-      return config;
+  private async ensureConfig(rootPath = this.requireRoot()): Promise<VaultConfig> {
+    const configPath = this.safeMetaPath(CONFIG_FILE, rootPath);
+    const fallback = createConfig(path.basename(rootPath));
+    const config = await readJsonFile(configPath, fallback, validateConfig);
+    if (config === fallback) {
+      await writeJsonFile(configPath, config);
     }
+    return config;
   }
 
   private async touchConfig(): Promise<void> {
     const config = await this.ensureConfig();
     config.updatedAt = new Date().toISOString();
-    await writeFile(this.safeMetaPath(CONFIG_FILE), JSON.stringify(config, null, 2), "utf8");
+    await writeJsonFile(this.safeMetaPath(CONFIG_FILE), config);
+  }
+
+  private async loadDocuments(rootPath: string): Promise<Map<NoteId, NoteDocument>> {
+    const documents = new Map<NoteId, NoteDocument>();
+    const markdownFiles = await this.listMarkdownFiles(rootPath);
+
+    for (const filePath of markdownFiles) {
+      const relativePath = toPosix(path.relative(rootPath, filePath));
+      const id = normalizeNoteId(relativePath);
+      const fileStat = await stat(filePath);
+      const content = await readFile(filePath, "utf8");
+      documents.set(id, this.indexService.buildDocument(id, relativePath, content, fileStat.mtime.toISOString()));
+    }
+    return documents;
   }
 
   private async listMarkdownFiles(directory: string): Promise<string[]> {
@@ -198,8 +211,7 @@ export class VaultService {
     return this.rootPath;
   }
 
-  private safePath(relativePath: string): string {
-    const rootPath = this.requireRoot();
+  private safePath(relativePath: string, rootPath = this.requireRoot()): string {
     const resolved = path.resolve(rootPath, relativePath);
     const relative = path.relative(rootPath, resolved);
     if (relative.startsWith("..") || path.isAbsolute(relative)) {
@@ -208,9 +220,72 @@ export class VaultService {
     return resolved;
   }
 
-  private safeMetaPath(fileName: string): string {
-    return this.safePath(path.join(NOXIDIAN_DIR, fileName));
+  private safeMetaPath(fileName: string, rootPath = this.requireRoot()): string {
+    return this.safePath(path.join(NOXIDIAN_DIR, fileName), rootPath);
   }
+}
+
+function createConfig(name: string): VaultConfig {
+  const now = new Date().toISOString();
+  return {
+    name,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function validateConfig(value: unknown): VaultConfig | null {
+  if (!isRecord(value) || typeof value.name !== "string" || typeof value.createdAt !== "string" || typeof value.updatedAt !== "string") {
+    return null;
+  }
+  return {
+    name: value.name,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt
+  };
+}
+
+function validateRelations(value: unknown): ManualRelation[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  return value
+    .filter((relation): relation is Record<string, unknown> => isRecord(relation))
+    .filter((relation) => typeof relation.source === "string" && typeof relation.target === "string" && typeof relation.createdAt === "string")
+    .map((relation) => ({
+      source: normalizeNoteId(relation.source as string),
+      target: normalizeNoteId(relation.target as string),
+      label: typeof relation.label === "string" ? relation.label : undefined,
+      createdAt: relation.createdAt as string
+    }));
+}
+
+function validateLayout(value: unknown): GraphLayout | null {
+  if (!isRecord(value) || !isRecord(value.positions)) {
+    return null;
+  }
+  const positions: GraphLayout["positions"] = {};
+  for (const [id, point] of Object.entries(value.positions)) {
+    if (isRecord(point) && typeof point.x === "number" && typeof point.y === "number") {
+      positions[id] = { x: point.x, y: point.y };
+    }
+  }
+  return {
+    positions,
+    viewport: isRecord(value.viewport) && typeof value.viewport.x === "number" && typeof value.viewport.y === "number" && typeof value.viewport.scale === "number"
+      ? { x: value.viewport.x, y: value.viewport.y, scale: value.viewport.scale }
+      : undefined,
+    views: Array.isArray(value.views) ? value.views.filter(isGraphView) : [],
+    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date().toISOString()
+  };
+}
+
+function isGraphView(value: unknown): value is NonNullable<GraphLayout["views"]>[number] {
+  return isRecord(value) && typeof value.id === "string" && typeof value.name === "string" && isRecord(value.positions) && typeof value.createdAt === "string" && typeof value.updatedAt === "string";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function toSummary(document: NoteDocument): NoteSummary {

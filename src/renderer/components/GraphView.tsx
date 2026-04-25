@@ -1,5 +1,7 @@
 import { PointerEvent, WheelEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { GraphEdge, GraphLayout, GraphNode, GraphViewSnapshot, KnowledgeGraph, NoteId, WikiLinkSuggestion } from "../../shared/types";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, buildNodeStats, clamp, layoutGraph, screenToWorldPoint, slugViewId, zoomViewport } from "./graphModel";
+import type { Point, Viewport } from "./graphModel";
 
 interface GraphViewProps {
   graph: KnowledgeGraph;
@@ -18,23 +20,9 @@ interface GraphViewProps {
   onToggleExpand(noteId: NoteId): void;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
-
-interface Viewport {
-  x: number;
-  y: number;
-  scale: number;
-}
-
 type DragState =
   | { kind: "node"; id: string; offset: Point; moved: boolean }
   | { kind: "pan"; origin: Point; viewport: Viewport };
-
-const CANVAS_WIDTH = 960;
-const CANVAS_HEIGHT = 760;
 
 export function GraphView(props: GraphViewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -263,11 +251,7 @@ export function GraphView(props: GraphViewProps) {
     }
     const mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     const worldBefore = screenToWorld(event.clientX, event.clientY);
-    const nextViewport = {
-      scale: nextScale,
-      x: mouse.x - worldBefore.x * nextScale,
-      y: mouse.y - worldBefore.y * nextScale
-    };
+    const nextViewport = zoomViewport(viewport, worldBefore, mouse, nextScale);
     viewportRef.current = nextViewport;
     setViewport(nextViewport);
     window.setTimeout(() => persistLayout(positionsRef.current), 0);
@@ -277,6 +261,7 @@ export function GraphView(props: GraphViewProps) {
     props.onSaveLayout({
       positions: Object.fromEntries(nextPositions.entries()),
       viewport: viewportRef.current,
+      views: graphViews,
       updatedAt: new Date().toISOString()
     });
   };
@@ -286,10 +271,7 @@ export function GraphView(props: GraphViewProps) {
     if (!rect) {
       return { x: clientX, y: clientY };
     }
-    return {
-      x: (clientX - rect.left - viewport.x) / viewport.scale,
-      y: (clientY - rect.top - viewport.y) / viewport.scale
-    };
+    return screenToWorldPoint({ x: clientX, y: clientY }, rect, viewport);
   };
 
   return (
@@ -444,73 +426,4 @@ function GraphEdgeLine({ edge, layout, selectedNodeId }: { edge: GraphEdge; layo
       d={`M ${source.x} ${source.y} Q ${control.x} ${control.y} ${target.x} ${target.y}`}
     />
   );
-}
-
-function layoutGraph(nodes: GraphNode[], edges: GraphEdge[]): Map<string, Point> {
-  const layout = new Map<string, Point>();
-  const noteNodes = nodes.filter((node) => node.kind === "note");
-  const headingNodes = nodes.filter((node) => node.kind === "heading");
-  const degree = new Map<string, number>();
-  for (const edge of edges) {
-    degree.set(edge.source, (degree.get(edge.source) || 0) + 1);
-    degree.set(edge.target, (degree.get(edge.target) || 0) + 1);
-  }
-
-  noteNodes.forEach((node, index) => {
-    const groupSeed = hash(node.group || "all");
-    const ring = 180 + (groupSeed % 4) * 55;
-    const jitter = (hash(node.id) % 64) - 32;
-    const angle = goldenAngle(index) + (groupSeed % 36) * (Math.PI / 180);
-    const pull = Math.min((degree.get(node.id) || 0) * 12, 70);
-    layout.set(node.id, {
-      x: CANVAS_WIDTH / 2 + Math.cos(angle) * (ring - pull) + jitter,
-      y: CANVAS_HEIGHT / 2 + Math.sin(angle) * (ring - pull) + jitter * 0.55
-    });
-  });
-
-  headingNodes.forEach((node) => {
-    const parent = layout.get(node.noteId) || { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
-    const siblings = headingNodes.filter((heading) => heading.noteId === node.noteId);
-    const siblingIndex = siblings.findIndex((heading) => heading.id === node.id);
-    const angle = goldenAngle(siblingIndex) + hash(node.id) * 0.01;
-    const radius = 58 + (node.level || 1) * 12;
-    layout.set(node.id, {
-      x: parent.x + Math.cos(angle) * radius,
-      y: parent.y + Math.sin(angle) * radius
-    });
-  });
-
-  return layout;
-}
-
-function goldenAngle(index: number): number {
-  return index * Math.PI * (3 - Math.sqrt(5));
-}
-
-function hash(value: string): number {
-  return value.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function slugViewId(name: string, timestamp: string): string {
-  return `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${Date.parse(timestamp)}`;
-}
-
-function buildNodeStats(edges: GraphEdge[], selectedNodeId: string | null): { degree: Map<string, number>; neighbors: Set<string> } {
-  const degree = new Map<string, number>();
-  const neighbors = new Set<string>();
-  for (const edge of edges) {
-    degree.set(edge.source, (degree.get(edge.source) || 0) + 1);
-    degree.set(edge.target, (degree.get(edge.target) || 0) + 1);
-    if (selectedNodeId && edge.source === selectedNodeId) {
-      neighbors.add(edge.target);
-    }
-    if (selectedNodeId && edge.target === selectedNodeId) {
-      neighbors.add(edge.source);
-    }
-  }
-  return { degree, neighbors };
 }

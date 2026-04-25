@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GraphFilters, GraphLayout, KnowledgeGraph, NoteDocument, NoteId, SearchResult, VaultState, WikiLinkSuggestion } from "../shared/types";
 import { EditorPane } from "./components/EditorPane";
 import type { BacklinkView } from "./components/EditorPane";
@@ -29,6 +29,9 @@ export function App() {
   const [mode, setMode] = useState<"edit" | "split" | "preview">("split");
   const [rightPanel, setRightPanel] = useState<"graph" | "roadmap">("graph");
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const activeNoteRef = useRef<NoteDocument | null>(null);
+  const contentRef = useRef("");
+  const saveTimeoutRef = useRef<number | null>(null);
 
   const allTags = useMemo(() => Array.from(new Set(vault?.notes.flatMap((note) => note.tags) || [])).sort(), [vault]);
   const allFolders = useMemo(() => Array.from(new Set(vault?.notes.map((note) => note.folder).filter(Boolean) || [])).sort(), [vault]);
@@ -63,6 +66,25 @@ export function App() {
     }
   }, []);
 
+  const flushActiveNote = useCallback(async () => {
+    const note = activeNoteRef.current;
+    const nextContent = contentRef.current;
+    if (!note || nextContent === note.content) {
+      return note;
+    }
+    if (saveTimeoutRef.current !== null) {
+      window.clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    setSaveState("saving");
+    const saved = await window.noxidian.writeNote(note.id, nextContent);
+    activeNoteRef.current = saved;
+    setActiveNote(saved);
+    setOpenTabs((current) => current.map((tab) => tab.id === saved.id ? saved : tab));
+    setSaveState("saved");
+    return saved;
+  }, []);
+
   const refreshGraph = useCallback(async (nextFilters = filters) => {
     const nextGraph = await window.noxidian.getGraph({
       ...nextFilters,
@@ -82,18 +104,30 @@ export function App() {
 
   const openVaultFrom = useCallback(async (loader: () => Promise<VaultState | null>) => {
     await runAction("Opening vault", async () => {
+      await flushActiveNote();
       const nextVault = await loader();
+      if (!nextVault) {
+        return null;
+      }
       setVault(nextVault);
       setGraphLayout(await window.noxidian.getGraphLayout());
       if (nextVault?.notes[0]) {
         const document = await window.noxidian.readNote(nextVault.notes[0].id);
         setActiveNote(document);
+        activeNoteRef.current = document;
         setOpenTabs([document]);
         setContent(document.content);
+        contentRef.current = document.content;
+      } else {
+        setActiveNote(null);
+        activeNoteRef.current = null;
+        setOpenTabs([]);
+        setContent("");
+        contentRef.current = "";
       }
       return nextVault;
     });
-  }, [runAction]);
+  }, [flushActiveNote, runAction]);
 
   const openVault = useCallback(async () => {
     setStatus("Clicked Open folder");
@@ -107,17 +141,20 @@ export function App() {
 
   const openNote = useCallback(async (noteId: NoteId) => {
     await runAction("Opening note", async () => {
+      await flushActiveNote();
       const document = await window.noxidian.readNote(noteId);
       setActiveNote(document);
+      activeNoteRef.current = document;
       setOpenTabs((current) => {
         const withoutDuplicate = current.filter((tab) => tab.id !== document.id);
         return [...withoutDuplicate, document];
       });
       setContent(document.content);
+      contentRef.current = document.content;
       setFilters((current) => ({ ...current, focusNoteId: noteId }));
       return document;
     });
-  }, [runAction]);
+  }, [flushActiveNote, runAction]);
 
   const createNote = useCallback(async (title?: string) => {
     if (!title) {
@@ -133,8 +170,10 @@ export function App() {
     await runAction("Creating note", async () => {
       const document = await window.noxidian.createNote(noteTitle);
       setActiveNote(document);
+      activeNoteRef.current = document;
       setOpenTabs((current) => [...current.filter((tab) => tab.id !== document.id), document]);
       setContent(document.content);
+      contentRef.current = document.content;
       await refreshVault();
       await refreshGraph();
       return document;
@@ -149,7 +188,9 @@ export function App() {
       if (activeNote?.id === source) {
         const document = await window.noxidian.readNote(source);
         setActiveNote(document);
+        activeNoteRef.current = document;
         setContent(document.content);
+        contentRef.current = document.content;
       }
       return nextGraph;
     });
@@ -181,6 +222,14 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    activeNoteRef.current = activeNote;
+  }, [activeNote]);
+
+  useEffect(() => {
+    contentRef.current = content;
+  }, [content]);
+
+  useEffect(() => {
     if (!window.noxidian) {
       setError("Electron preload API is not available. Restart the app with npm.cmd start.");
       return;
@@ -192,8 +241,10 @@ export function App() {
       if (restoredVault?.notes[0]) {
         const document = await window.noxidian.readNote(restoredVault.notes[0].id);
         setActiveNote(document);
+        activeNoteRef.current = document;
         setOpenTabs([document]);
         setContent(document.content);
+        contentRef.current = document.content;
         setGraphLayout(await window.noxidian.getGraphLayout());
       }
       return restoredVault;
@@ -217,14 +268,18 @@ export function App() {
       try {
         const saved = await window.noxidian.writeNote(activeNote.id, content);
         setActiveNote(saved);
+        activeNoteRef.current = saved;
         setOpenTabs((current) => current.map((tab) => tab.id === saved.id ? saved : tab));
         await refreshVault();
         await refreshGraph();
         setSaveState("saved");
       } catch {
         setSaveState("error");
+      } finally {
+        saveTimeoutRef.current = null;
       }
     }, 650);
+    saveTimeoutRef.current = timeout;
     return () => window.clearTimeout(timeout);
   }, [activeNote, content, refreshGraph, refreshVault]);
 
@@ -255,10 +310,12 @@ export function App() {
   };
 
   const activateTab = async (noteId: NoteId) => {
+    await flushActiveNote();
     await openNote(noteId);
   };
 
   const closeTab = async (noteId: NoteId) => {
+    await flushActiveNote();
     const nextTabs = openTabs.filter((tab) => tab.id !== noteId);
     setOpenTabs(nextTabs);
     if (activeNote?.id !== noteId) {
@@ -266,7 +323,9 @@ export function App() {
     }
     const nextActive = nextTabs[nextTabs.length - 1] || null;
     setActiveNote(nextActive);
+    activeNoteRef.current = nextActive;
     setContent(nextActive?.content || "");
+    contentRef.current = nextActive?.content || "";
   };
 
   const commands = useMemo<CommandItem[]>(() => [

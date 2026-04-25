@@ -2,6 +2,7 @@
   "name": "noxidian",
   "version": "0.1.0",
   "description": "Local-first Markdown knowledge editor with an actionable graph workspace.",
+  "private": true,
   "main": "dist-electron/main/index.js",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -10,6 +11,7 @@
     "build": "tsc -p tsconfig.node.json && vite build",
     "start": "cross-env NODE_ENV=production node scripts/start-electron.cjs",
     "test": "vitest run",
+    "smoke": "vitest run src/main/services/capabilities.smoke.test.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit"
   },
@@ -19,8 +21,19 @@
     "notes",
     "knowledge-graph"
   ],
-  "author": "",
+  "author": "Noxidian contributors",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nicol/Noxidian.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nicol/Noxidian/issues"
+  },
+  "homepage": "https://github.com/nicol/Noxidian#readme",
+  "engines": {
+    "node": ">=24.15.0"
+  },
   "dependencies": {
     "@vitejs/plugin-react": "^4.2.1",
     "electron": "^30.0.0",

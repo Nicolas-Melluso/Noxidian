@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { NoteDocument, NoteId, NoteSummary } from "../../shared/types";
+import { findWikiLinkCompletionBounds, formatWikiLink, rankWikiLinkSuggestions, renderMarkdown } from "./editorModel";
 
 export interface BacklinkView {
   noteId: NoteId;
@@ -36,28 +37,7 @@ export function EditorPane({ note, notes, content, mode, saveState, backlinks, o
     if (!completion) {
       return [];
     }
-
-    const normalizedQuery = completion.query.trim().toLowerCase();
-    const ranked = notes
-      .map((item) => {
-        const title = item.title.toLowerCase();
-        const id = item.id.toLowerCase();
-        const path = item.relativePath.toLowerCase();
-        const startsWithQuery = title.startsWith(normalizedQuery) || id.startsWith(normalizedQuery);
-        const includesQuery = title.includes(normalizedQuery) || id.includes(normalizedQuery) || path.includes(normalizedQuery);
-        return { note: item, startsWithQuery, includesQuery };
-      })
-      .filter((item) => !normalizedQuery || item.includesQuery)
-      .sort((a, b) => {
-        if (a.startsWithQuery !== b.startsWithQuery) {
-          return a.startsWithQuery ? -1 : 1;
-        }
-        return a.note.title.localeCompare(b.note.title);
-      })
-      .slice(0, 8)
-      .map((item) => item.note);
-
-    return ranked;
+    return rankWikiLinkSuggestions(notes, completion.query);
   }, [completion, notes]);
 
   if (!note) {
@@ -191,22 +171,14 @@ export function EditorPane({ note, notes, content, mode, saveState, backlinks, o
 }
 
 function findWikiLinkCompletion(content: string, cursor: number, textarea: HTMLTextAreaElement | null): WikiLinkCompletion | null {
-  const beforeCursor = content.slice(0, cursor);
-  const start = beforeCursor.lastIndexOf("[[");
-  if (start === -1) {
-    return null;
-  }
-
-  const query = beforeCursor.slice(start + 2);
-  if (query.includes("]]") || query.includes("\n") || query.includes("\r") || query.includes("|")) {
+  const bounds = findWikiLinkCompletionBounds(content, cursor);
+  if (!bounds) {
     return null;
   }
 
   return {
-    query,
-    start,
-    end: cursor,
-    ...estimateCompletionPosition(beforeCursor, start, textarea)
+    ...bounds,
+    ...estimateCompletionPosition(content.slice(0, cursor), bounds.start, textarea)
   };
 }
 
@@ -227,45 +199,4 @@ function estimateCompletionPosition(beforeCursor: string, triggerStart: number, 
   const left = Math.max(12, Math.min(textarea.clientWidth - 280, 24 + column * charWidth - textarea.scrollLeft));
 
   return { top, left };
-}
-
-function formatWikiLink(note: NoteSummary): string {
-  return note.id === note.title ? `[[${note.title}]]` : `[[${note.id}|${note.title}]]`;
-}
-
-function renderMarkdown(content: string): string {
-  return content
-    .split(/\r?\n/)
-    .map((line) => {
-      const escaped = escapeHtml(line);
-      if (/^#{1,6}\s/.test(line)) {
-        const level = line.match(/^#+/)?.[0].length || 1;
-        const text = escaped.replace(/^#{1,6}\s/, "");
-        return `<h${level}>${renderInline(text)}</h${level}>`;
-      }
-      if (/^-\s+/.test(line)) {
-        return `<p class="bullet">${renderInline(escaped.replace(/^-\s+/, ""))}</p>`;
-      }
-      if (!line.trim()) {
-        return "<br />";
-      }
-      return `<p>${renderInline(escaped)}</p>`;
-    })
-    .join("");
-}
-
-function renderInline(value: string): string {
-  return value
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_match, target: string, alias?: string) => `<span class="wiki-link">${alias || target}</span>`)
-    .replace(/(^|\s)#([A-Za-z0-9_/-]+)/g, "$1<span class=\"tag-chip\">#$2</span>");
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }

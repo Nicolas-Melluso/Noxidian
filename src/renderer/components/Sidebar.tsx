@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import type { GraphFilters, NoteId, NoteSummary, VaultState } from "../../shared/types";
 
@@ -55,26 +56,37 @@ interface FolderBranchProps {
   folder: FolderTreeNode;
   activeNoteId?: NoteId;
   depth: number;
+  collapsedFolders: Set<string>;
+  onToggleFolder(path: string): void;
   onOpenNote(noteId: NoteId): void;
 }
 
 function FolderBranch(props: FolderBranchProps) {
   const noteCount = props.folder.notes.length;
   const childNoteCount = props.folder.folders.reduce((count, folder) => count + countFolderNotes(folder), noteCount);
+  const isRoot = props.folder.path === "";
+  const isCollapsed = !isRoot && props.collapsedFolders.has(props.folder.path);
 
   return (
     <div className="folder-branch">
-      <div className="folder-row" style={{ "--depth": props.depth } as CSSProperties}>
-        <span className="folder-caret">v</span>
-        <span className="folder-name">{props.folder.name}</span>
-        <span className="folder-count">{childNoteCount}</span>
-      </div>
+      {!isRoot && (
+        <button
+          className="folder-row"
+          style={{ "--depth": props.depth } as CSSProperties}
+          aria-expanded={!isCollapsed}
+          onClick={() => props.onToggleFolder(props.folder.path)}
+        >
+          <span className="folder-caret">{isCollapsed ? ">" : "v"}</span>
+          <span className="folder-name">{props.folder.name}</span>
+          <span className="folder-count">{childNoteCount}</span>
+        </button>
+      )}
 
-      {props.folder.notes.map((note) => (
+      {!isCollapsed && props.folder.notes.map((note) => (
         <button
           key={note.id}
           className={note.id === props.activeNoteId ? "note-link active" : "note-link"}
-          style={{ "--depth": props.depth + 1 } as CSSProperties}
+          style={{ "--depth": props.depth + (isRoot ? 0 : 1) } as CSSProperties}
           onClick={() => props.onOpenNote(note.id)}
         >
           <span>{note.title}</span>
@@ -82,16 +94,46 @@ function FolderBranch(props: FolderBranchProps) {
         </button>
       ))}
 
-      {props.folder.folders.map((folder) => (
+      {!isCollapsed && props.folder.folders.map((folder) => (
         <FolderBranch
           key={folder.path}
           folder={folder}
           activeNoteId={props.activeNoteId}
-          depth={props.depth + 1}
+          depth={props.depth + (isRoot ? 0 : 1)}
+          collapsedFolders={props.collapsedFolders}
+          onToggleFolder={props.onToggleFolder}
           onOpenNote={props.onOpenNote}
         />
       ))}
     </div>
+  );
+}
+
+function FileTree({ notes, activeNoteId, onOpenNote }: { notes: NoteSummary[]; activeNoteId?: NoteId; onOpenNote(noteId: NoteId): void }) {
+  const folderTree = useMemo(() => buildFolderTree(notes), [notes]);
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+
+  const toggleFolder = (folderPath: string) => {
+    setCollapsedFolders((current) => {
+      const next = new Set(current);
+      if (next.has(folderPath)) {
+        next.delete(folderPath);
+      } else {
+        next.add(folderPath);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <FolderBranch
+      folder={folderTree}
+      activeNoteId={activeNoteId}
+      depth={0}
+      collapsedFolders={collapsedFolders}
+      onToggleFolder={toggleFolder}
+      onOpenNote={onOpenNote}
+    />
   );
 }
 
@@ -112,8 +154,6 @@ interface SidebarProps {
 }
 
 export function Sidebar(props: SidebarProps) {
-  const folderTree = buildFolderTree(props.vault.notes);
-
   return (
     <aside className="sidebar">
       <div className="brand-row">
@@ -168,10 +208,9 @@ export function Sidebar(props: SidebarProps) {
           <small>{props.vault.notes.length}</small>
         </div>
         {props.vault.notes.length > 0 ? (
-          <FolderBranch
-            folder={folderTree}
+          <FileTree
+            notes={props.vault.notes}
             activeNoteId={props.activeNoteId}
-            depth={0}
             onOpenNote={props.onOpenNote}
           />
         ) : (
