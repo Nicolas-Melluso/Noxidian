@@ -32,4 +32,18 @@ describe("VaultService", () => {
     const diskContent = await readFile(path.join(tempDir, "Beta.md"), "utf8");
     expect(diskContent).toContain("[[Alpha]]");
   });
+
+  it("persists graph layout inside the vault metadata", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "noxidian-"));
+    const service = new VaultService();
+    await service.open(tempDir);
+
+    await service.saveGraphLayout({
+      positions: { Alpha: { x: 120, y: 240 } },
+      updatedAt: "ignored"
+    });
+
+    const layout = await service.readGraphLayout();
+    expect(layout.positions.Alpha).toEqual({ x: 120, y: 240 });
+  });
 });

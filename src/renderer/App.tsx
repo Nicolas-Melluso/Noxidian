@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { GraphFilters, KnowledgeGraph, NoteDocument, NoteId, SearchResult, VaultState } from "../shared/types";
+import type { GraphFilters, GraphLayout, KnowledgeGraph, NoteDocument, NoteId, SearchResult, VaultState, WikiLinkSuggestion } from "../shared/types";
 import { EditorPane } from "./components/EditorPane";
 import { GraphView } from "./components/GraphView";
 import { SearchPanel } from "./components/SearchPanel";
@@ -13,6 +13,8 @@ export function App() {
   const [content, setContent] = useState("");
   const [graph, setGraph] = useState<KnowledgeGraph>({ nodes: [], edges: [] });
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [suggestions, setSuggestions] = useState<WikiLinkSuggestion[]>([]);
+  const [graphLayout, setGraphLayout] = useState<GraphLayout | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [status, setStatus] = useState<string>("Ready");
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +46,10 @@ export function App() {
     const nextGraph = await window.noxidian.getGraph({
       ...nextFilters,
       expandedNoteIds,
-      focusNoteId: activeNote?.id
+      focusNoteId: nextFilters.focusNoteId
     });
     setGraph(nextGraph);
-  }, [activeNote?.id, expandedNoteIds, filters]);
+  }, [expandedNoteIds, filters]);
 
   const refreshVault = useCallback(async () => {
     return runAction("Refreshing vault", async () => {
@@ -61,6 +63,7 @@ export function App() {
     await runAction("Opening vault", async () => {
       const nextVault = await loader();
       setVault(nextVault);
+      setGraphLayout(await window.noxidian.getGraphLayout());
       if (nextVault?.notes[0]) {
         const document = await window.noxidian.readNote(nextVault.notes[0].id);
         setActiveNote(document);
@@ -131,6 +134,25 @@ export function App() {
     setFilters((current) => ({ ...current, query }));
   }, [runAction]);
 
+  const loadSuggestions = useCallback(async () => {
+    if (!activeNote) {
+      setError("Open a note before asking for suggestions.");
+      return;
+    }
+    const nextSuggestions = await runAction("Analyzing vault", () => window.noxidian.aiSuggestLinks(activeNote.id));
+    setSuggestions(nextSuggestions || []);
+  }, [activeNote, runAction]);
+
+  const acceptSuggestion = useCallback(async (suggestion: WikiLinkSuggestion) => {
+    await createGraphLink(suggestion.source, suggestion.target);
+    setSuggestions((current) => current.filter((item) => !(item.source === suggestion.source && item.target === suggestion.target)));
+  }, [createGraphLink]);
+
+  const saveGraphLayout = useCallback(async (layout: GraphLayout) => {
+    setGraphLayout(layout);
+    await window.noxidian.saveGraphLayout(layout);
+  }, []);
+
   useEffect(() => {
     if (!window.noxidian) {
       setError("Electron preload API is not available. Restart the app with npm.cmd start.");
@@ -140,6 +162,7 @@ export function App() {
       setError(caught instanceof Error ? caught.message : String(caught));
       setVault(null);
     });
+    window.noxidian.getGraphLayout().then(setGraphLayout).catch(() => setGraphLayout(null));
   }, []);
 
   useEffect(() => {
@@ -242,11 +265,18 @@ export function App() {
       </section>
       <GraphView
         graph={graph}
+        layout={graphLayout}
         activeNoteId={activeNote?.id}
         expandedNoteIds={expandedNoteIds}
+        suggestions={suggestions}
         onOpenNote={openNote}
         onCreateNote={createNote}
         onCreateLink={createGraphLink}
+        onSaveLayout={saveGraphLayout}
+        onSuggestLinks={loadSuggestions}
+        onAcceptSuggestion={acceptSuggestion}
+        onFocusNote={(noteId) => setFilters((current) => ({ ...current, focusNoteId: noteId, depth: 1 }))}
+        onClearFocus={() => setFilters((current) => ({ ...current, focusNoteId: undefined }))}
         onToggleExpand={(noteId) =>
           setExpandedNoteIds((current) =>
             current.includes(noteId) ? current.filter((id) => id !== noteId) : [...current, noteId]

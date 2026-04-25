@@ -1,13 +1,20 @@
 import { PointerEvent, WheelEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { GraphEdge, GraphNode, KnowledgeGraph, NoteId } from "../../shared/types";
+import type { GraphEdge, GraphLayout, GraphNode, KnowledgeGraph, NoteId, WikiLinkSuggestion } from "../../shared/types";
 
 interface GraphViewProps {
   graph: KnowledgeGraph;
+  layout: GraphLayout | null;
   activeNoteId?: NoteId;
   expandedNoteIds: NoteId[];
+  suggestions: WikiLinkSuggestion[];
   onOpenNote(noteId: NoteId): void;
   onCreateNote(title?: string): void;
   onCreateLink(source: NoteId, target: NoteId): void;
+  onSaveLayout(layout: GraphLayout): void;
+  onSuggestLinks(): void;
+  onAcceptSuggestion(suggestion: WikiLinkSuggestion): void;
+  onFocusNote(noteId: NoteId): void;
+  onClearFocus(): void;
   onToggleExpand(noteId: NoteId): void;
 }
 
@@ -34,8 +41,10 @@ export function GraphView(props: GraphViewProps) {
   const [linkSource, setLinkSource] = useState<NoteId | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [positions, setPositions] = useState<Map<string, Point>>(() => new Map());
+  const positionsRef = useRef<Map<string, Point>>(new Map());
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
+  const [layoutDirty, setLayoutDirty] = useState(false);
 
   const suggestedLayout = useMemo(() => layoutGraph(props.graph.nodes, props.graph.edges), [props.graph.edges, props.graph.nodes]);
   const visiblePositions = useMemo(() => {
@@ -45,6 +54,10 @@ export function GraphView(props: GraphViewProps) {
     }
     return next;
   }, [positions, props.graph.nodes, suggestedLayout]);
+
+  useEffect(() => {
+    positionsRef.current = positions;
+  }, [positions]);
 
   const selectedNode = props.graph.nodes.find((node) => node.id === selectedNodeId) || null;
   const noteCount = props.graph.nodes.filter((node) => node.kind === "note").length;
@@ -69,9 +82,21 @@ export function GraphView(props: GraphViewProps) {
           changed = true;
         }
       }
-      return changed ? next : current;
+          if (changed) {
+            positionsRef.current = next;
+          }
+          return changed ? next : current;
     });
   }, [props.graph.nodes, suggestedLayout]);
+
+  useEffect(() => {
+    if (!props.layout) {
+      return;
+    }
+    const nextPositions = new Map(Object.entries(props.layout.positions));
+    positionsRef.current = nextPositions;
+    setPositions(nextPositions);
+  }, [props.layout]);
 
   const beginLink = () => {
     const source = selectedNode?.kind === "note" ? selectedNode.noteId : props.activeNoteId;
@@ -81,8 +106,11 @@ export function GraphView(props: GraphViewProps) {
   };
 
   const resetLayout = () => {
-    setPositions(new Map(suggestedLayout));
+    const nextPositions = new Map(suggestedLayout);
+    positionsRef.current = nextPositions;
+    setPositions(nextPositions);
     setViewport({ x: 0, y: 0, scale: 1 });
+    persistLayout(nextPositions);
   };
 
   const handleNodeClick = (node: GraphNode) => {
@@ -147,13 +175,19 @@ export function GraphView(props: GraphViewProps) {
         x: point.x + dragState.offset.x,
         y: point.y + dragState.offset.y
       });
+      positionsRef.current = next;
       return next;
     });
     setDragState({ ...dragState, moved: true });
+    setLayoutDirty(true);
   };
 
   const handlePointerUp = () => {
+    if (layoutDirty) {
+      persistLayout(positionsRef.current);
+    }
     setDragState(null);
+    setLayoutDirty(false);
   };
 
   const handleWheel = (event: WheelEvent<SVGSVGElement>) => {
@@ -171,6 +205,13 @@ export function GraphView(props: GraphViewProps) {
       scale: nextScale,
       x: mouse.x - worldBefore.x * nextScale,
       y: mouse.y - worldBefore.y * nextScale
+    });
+  };
+
+  const persistLayout = (nextPositions: Map<string, Point>) => {
+    props.onSaveLayout({
+      positions: Object.fromEntries(nextPositions.entries()),
+      updatedAt: new Date().toISOString()
     });
   };
 
@@ -195,6 +236,7 @@ export function GraphView(props: GraphViewProps) {
         <div className="graph-actions">
           <button onClick={() => props.onCreateNote()}>New</button>
           <button className={linkSource ? "armed" : ""} onClick={beginLink}>Link</button>
+          <button onClick={props.onSuggestLinks}>AI</button>
           <button onClick={resetLayout}>Reset</button>
         </div>
       </header>
@@ -260,16 +302,30 @@ export function GraphView(props: GraphViewProps) {
             <p className="eyebrow">{selectedNode.kind.toUpperCase()}</p>
             <h3>{selectedNode.label}</h3>
             <div className="node-inspector-actions">
-              <button onClick={() => props.onOpenNote(selectedNode.noteId)}>Open</button>
-              {selectedNode.kind === "note" && (
-                <>
-                  <button onClick={() => props.onToggleExpand(selectedNode.noteId)}>
-                    {props.expandedNoteIds.includes(selectedNode.noteId) ? "Collapse" : "Expand"}
-                  </button>
-                  <button onClick={() => setLinkSource(selectedNode.noteId)}>Link from</button>
-                </>
-              )}
-            </div>
+                  <button onClick={() => props.onOpenNote(selectedNode.noteId)}>Open</button>
+                  {selectedNode.kind === "note" && (
+                    <>
+                      <button onClick={() => props.onToggleExpand(selectedNode.noteId)}>
+                        {props.expandedNoteIds.includes(selectedNode.noteId) ? "Collapse" : "Expand"}
+                      </button>
+                      <button onClick={() => props.onFocusNote(selectedNode.noteId)}>Focus</button>
+                      <button onClick={() => setLinkSource(selectedNode.noteId)}>Link from</button>
+                    </>
+                  )}
+                  <button onClick={props.onClearFocus}>Clear</button>
+                </div>
+              </div>
+            )}
+
+        {props.suggestions.length > 0 && (
+          <div className="suggestions-panel">
+            <p className="eyebrow">AI SUGGESTIONS</p>
+            {props.suggestions.map((suggestion) => (
+              <button key={`${suggestion.source}-${suggestion.target}`} onClick={() => props.onAcceptSuggestion(suggestion)}>
+                <strong>{suggestion.source} → {suggestion.target}</strong>
+                <span>{suggestion.reason}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>

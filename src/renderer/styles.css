@@ -572,6 +572,35 @@ textarea {
   padding: 0 10px;
 }
 
+.suggestions-panel {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  width: min(320px, calc(100% - 28px));
+  max-height: 44%;
+  gap: 8px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #3a2529;
+  border-radius: 8px;
+  background: rgba(13, 8, 10, 0.94);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.38);
+}
+
+.suggestions-panel button {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  text-align: left;
+}
+
+.suggestions-panel span {
+  color: #a99696;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .graph-footer {
   min-height: 42px;
   padding: 12px 18px;

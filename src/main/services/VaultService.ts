@@ -1,11 +1,12 @@
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ManualRelation, NoteDocument, NoteId, NoteSummary, VaultConfig, VaultState } from "../../shared/types.js";
+import type { GraphLayout, ManualRelation, NoteDocument, NoteId, NoteSummary, VaultConfig, VaultState } from "../../shared/types.js";
 import { IndexService, normalizeNoteId } from "./IndexService.js";
 
 const NOXIDIAN_DIR = ".noxidian";
 const CONFIG_FILE = "config.json";
 const RELATIONS_FILE = "relations.json";
+const LAYOUT_FILE = "layout.json";
 const ATTACHMENTS_DIR = "attachments";
 
 export class VaultService {
@@ -110,6 +111,25 @@ export class VaultService {
     return relations;
   }
 
+  async readGraphLayout(): Promise<GraphLayout> {
+    try {
+      const content = await readFile(this.safeMetaPath(LAYOUT_FILE), "utf8");
+      const parsed = JSON.parse(content) as GraphLayout;
+      return parsed && parsed.positions ? parsed : emptyLayout();
+    } catch {
+      return emptyLayout();
+    }
+  }
+
+  async saveGraphLayout(layout: GraphLayout): Promise<GraphLayout> {
+    const nextLayout = {
+      positions: layout.positions,
+      updatedAt: new Date().toISOString()
+    };
+    await writeFile(this.safeMetaPath(LAYOUT_FILE), JSON.stringify(nextLayout, null, 2), "utf8");
+    return nextLayout;
+  }
+
   private async toState(): Promise<VaultState> {
     const rootPath = this.requireRoot();
     const config = await this.ensureConfig();
@@ -206,4 +226,11 @@ function slugNoteTitle(title: string): string {
     .replace(/[<>:"\\|?*]+/g, "")
     .replace(/\s+/g, "-")
     .replace(/^-+|-+$/g, "") || "Untitled";
+}
+
+function emptyLayout(): GraphLayout {
+  return {
+    positions: {},
+    updatedAt: new Date().toISOString()
+  };
 }

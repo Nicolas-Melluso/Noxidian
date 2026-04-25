@@ -76,6 +76,11 @@ export interface KnowledgeGraph {
   edges: GraphEdge[];
 }
 
+export interface GraphLayout {
+  positions: Record<string, { x: number; y: number }>;
+  updatedAt: string;
+}
+
 export interface GraphFilters {
   query?: string;
   tag?: string;
@@ -96,8 +101,8 @@ export interface SearchResult {
 
 export interface AIProvider {
   isEnabled(): boolean;
-  suggestLinks(noteId: NoteId): Promise<WikiLinkSuggestion[]>;
-  clusterNotes(): Promise<AICluster[]>;
+  suggestLinks(noteId: NoteId, notes: NoteDocument[]): Promise<WikiLinkSuggestion[]>;
+  clusterNotes(notes: NoteDocument[]): Promise<AICluster[]>;
 }
 
 export interface WikiLinkSuggestion {
@@ -121,6 +126,8 @@ export interface NoxidianApi {
   refreshIndex(): Promise<VaultState>;
   getGraph(filters?: GraphFilters): Promise<KnowledgeGraph>;
   createGraphLink(source: NoteId, target: NoteId, label?: string): Promise<KnowledgeGraph>;
+  getGraphLayout(): Promise<GraphLayout>;
+  saveGraphLayout(layout: GraphLayout): Promise<GraphLayout>;
   search(query: string): Promise<SearchResult[]>;
   aiSuggestLinks(noteId: NoteId): Promise<WikiLinkSuggestion[]>;
 }

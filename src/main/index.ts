@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "node:path";
 import type { GraphFilters, NoteId } from "../shared/types.js";
-import { DisabledAIProvider } from "./services/AIProvider.js";
+import { HeuristicAIProvider } from "./services/AIProvider.js";
 import { GraphService } from "./services/GraphService.js";
 import { SearchService } from "./services/SearchService.js";
 import { VaultService } from "./services/VaultService.js";
@@ -11,7 +11,7 @@ const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
 const vaultService = new VaultService();
 const graphService = new GraphService();
 const searchService = new SearchService();
-const aiProvider = new DisabledAIProvider();
+const aiProvider = new HeuristicAIProvider();
 
 async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
@@ -90,6 +90,8 @@ function registerIpcHandlers(): void {
     const relations = await vaultService.addManualRelation(source, target, label);
     return graphService.buildGraph(vaultService.getDocuments(), relations);
   });
+  ipcMain.handle("graph.layout.get", () => vaultService.readGraphLayout());
+  ipcMain.handle("graph.layout.save", (_event, layout) => vaultService.saveGraphLayout(layout));
   ipcMain.handle("search.query", (_event, query: string) => searchService.query(vaultService.getDocuments(), query));
-  ipcMain.handle("ai.suggestLinks", (_event, noteId: NoteId) => aiProvider.suggestLinks(noteId));
+  ipcMain.handle("ai.suggestLinks", (_event, noteId: NoteId) => aiProvider.suggestLinks(noteId, vaultService.getDocuments()));
 }

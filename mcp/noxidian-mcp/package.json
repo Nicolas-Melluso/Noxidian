@@ -1,0 +1,10 @@
+{
+  "name": "noxidian-mcp",
+  "version": "0.1.0",
+  "description": "Minimal stdio MCP-style bridge for a local Noxidian vault.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

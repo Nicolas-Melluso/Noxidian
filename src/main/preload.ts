@@ -11,6 +11,8 @@ const api: NoxidianApi = {
   refreshIndex: () => ipcRenderer.invoke("index.refresh"),
   getGraph: (filters?: GraphFilters) => ipcRenderer.invoke("graph.get", filters),
   createGraphLink: (source: NoteId, target: NoteId, label?: string) => ipcRenderer.invoke("graph.link.create", source, target, label),
+  getGraphLayout: () => ipcRenderer.invoke("graph.layout.get"),
+  saveGraphLayout: (layout) => ipcRenderer.invoke("graph.layout.save", layout),
   search: (query: string) => ipcRenderer.invoke("search.query", query),
   aiSuggestLinks: (noteId: NoteId) => ipcRenderer.invoke("ai.suggestLinks", noteId)
 };
