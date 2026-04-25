@@ -295,7 +295,7 @@ input {
 
 .editor-pane {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
 }
 
@@ -403,6 +403,49 @@ textarea {
   margin: 8px 0;
 }
 
+.backlinks-panel {
+  display: grid;
+  grid-template-columns: 120px repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  align-items: stretch;
+  max-height: 132px;
+  overflow: auto;
+  padding: 10px 14px;
+  border-top: 1px solid #1f2935;
+  background: #0b090b;
+}
+
+.backlinks-panel > div {
+  display: grid;
+  align-content: center;
+}
+
+.backlinks-panel > div strong {
+  font-size: 22px;
+}
+
+.backlinks-panel > span {
+  align-self: center;
+  color: #7d686d;
+  font-size: 12px;
+}
+
+.backlinks-panel button {
+  display: grid;
+  gap: 4px;
+  min-height: 54px;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.backlinks-panel button span {
+  overflow: hidden;
+  color: #a99696;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wiki-link,
 .tag-chip {
   color: #ff5a5f;
@@ -477,6 +520,16 @@ textarea {
   opacity: 0.16;
 }
 
+.graph-link-preview {
+  fill: none;
+  stroke: #ff3f46;
+  stroke-dasharray: 8 8;
+  stroke-linecap: round;
+  stroke-width: 3;
+  opacity: 0.86;
+  pointer-events: none;
+}
+
 .graph-edge.manual {
   stroke: #ff9b54;
   stroke-width: 2;
@@ -530,6 +583,11 @@ textarea {
 
 .graph-node.neighbor circle {
   stroke: #ff9b54;
+}
+
+.graph-node.link-target circle {
+  stroke: #ff3f46;
+  stroke-dasharray: 4 4;
 }
 
 .graph-node.dimmed {

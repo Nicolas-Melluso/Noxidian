@@ -78,6 +78,7 @@ export interface KnowledgeGraph {
 
 export interface GraphLayout {
   positions: Record<string, { x: number; y: number }>;
+  viewport?: { x: number; y: number; scale: number };
   updatedAt: string;
 }
 

@@ -124,6 +124,7 @@ export class VaultService {
   async saveGraphLayout(layout: GraphLayout): Promise<GraphLayout> {
     const nextLayout = {
       positions: layout.positions,
+      viewport: layout.viewport,
       updatedAt: new Date().toISOString()
     };
     await writeFile(this.safeMetaPath(LAYOUT_FILE), JSON.stringify(nextLayout, null, 2), "utf8");

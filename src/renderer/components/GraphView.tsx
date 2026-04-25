@@ -44,6 +44,8 @@ export function GraphView(props: GraphViewProps) {
   const positionsRef = useRef<Map<string, Point>>(new Map());
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
+  const viewportRef = useRef<Viewport>({ x: 0, y: 0, scale: 1 });
+  const [pointerWorld, setPointerWorld] = useState<Point | null>(null);
   const [layoutDirty, setLayoutDirty] = useState(false);
 
   const suggestedLayout = useMemo(() => layoutGraph(props.graph.nodes, props.graph.edges), [props.graph.edges, props.graph.nodes]);
@@ -58,6 +60,10 @@ export function GraphView(props: GraphViewProps) {
   useEffect(() => {
     positionsRef.current = positions;
   }, [positions]);
+
+  useEffect(() => {
+    viewportRef.current = viewport;
+  }, [viewport]);
 
   const selectedNode = props.graph.nodes.find((node) => node.id === selectedNodeId) || null;
   const noteCount = props.graph.nodes.filter((node) => node.kind === "note").length;
@@ -83,10 +89,10 @@ export function GraphView(props: GraphViewProps) {
           changed = true;
         }
       }
-          if (changed) {
-            positionsRef.current = next;
-          }
-          return changed ? next : current;
+      if (changed) {
+        positionsRef.current = next;
+      }
+      return changed ? next : current;
     });
   }, [props.graph.nodes, suggestedLayout]);
 
@@ -97,12 +103,17 @@ export function GraphView(props: GraphViewProps) {
     const nextPositions = new Map(Object.entries(props.layout.positions));
     positionsRef.current = nextPositions;
     setPositions(nextPositions);
+    if (props.layout.viewport) {
+      viewportRef.current = props.layout.viewport;
+      setViewport(props.layout.viewport);
+    }
   }, [props.layout]);
 
   const beginLink = () => {
     const source = selectedNode?.kind === "note" ? selectedNode.noteId : props.activeNoteId;
     if (source) {
       setLinkSource(source);
+      setSelectedNodeId(source);
     }
   };
 
@@ -110,7 +121,9 @@ export function GraphView(props: GraphViewProps) {
     const nextPositions = new Map(suggestedLayout);
     positionsRef.current = nextPositions;
     setPositions(nextPositions);
-    setViewport({ x: 0, y: 0, scale: 1 });
+    const nextViewport = { x: 0, y: 0, scale: 1 };
+    viewportRef.current = nextViewport;
+    setViewport(nextViewport);
     persistLayout(nextPositions);
   };
 
@@ -159,14 +172,17 @@ export function GraphView(props: GraphViewProps) {
 
   const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
     if (!dragState) {
+      setPointerWorld(screenToWorld(event.clientX, event.clientY));
       return;
     }
     if (dragState.kind === "pan") {
-      setViewport({
+      const nextViewport = {
         ...dragState.viewport,
         x: dragState.viewport.x + (event.clientX - dragState.origin.x),
         y: dragState.viewport.y + (event.clientY - dragState.origin.y)
-      });
+      };
+      viewportRef.current = nextViewport;
+      setViewport(nextViewport);
       return;
     }
     const point = screenToWorld(event.clientX, event.clientY);
@@ -184,7 +200,7 @@ export function GraphView(props: GraphViewProps) {
   };
 
   const handlePointerUp = () => {
-    if (layoutDirty) {
+    if (layoutDirty || dragState?.kind === "pan") {
       persistLayout(positionsRef.current);
     }
     setDragState(null);
@@ -197,21 +213,27 @@ export function GraphView(props: GraphViewProps) {
     const nextScale = clamp(viewport.scale * delta, 0.45, 2.4);
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) {
-      setViewport({ ...viewport, scale: nextScale });
+      const nextViewport = { ...viewport, scale: nextScale };
+      viewportRef.current = nextViewport;
+      setViewport(nextViewport);
       return;
     }
     const mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     const worldBefore = screenToWorld(event.clientX, event.clientY);
-    setViewport({
+    const nextViewport = {
       scale: nextScale,
       x: mouse.x - worldBefore.x * nextScale,
       y: mouse.y - worldBefore.y * nextScale
-    });
+    };
+    viewportRef.current = nextViewport;
+    setViewport(nextViewport);
+    window.setTimeout(() => persistLayout(positionsRef.current), 0);
   };
 
   const persistLayout = (nextPositions: Map<string, Point>) => {
     props.onSaveLayout({
       positions: Object.fromEntries(nextPositions.entries()),
+      viewport: viewportRef.current,
       updatedAt: new Date().toISOString()
     });
   };
@@ -272,18 +294,25 @@ export function GraphView(props: GraphViewProps) {
             {props.graph.edges.map((edge) => (
               <GraphEdgeLine key={edge.id} edge={edge} layout={visiblePositions} selectedNodeId={selectedNodeId} />
             ))}
+            {linkSource && pointerWorld && visiblePositions.get(linkSource) && (
+              <path
+                className="graph-link-preview"
+                d={`M ${visiblePositions.get(linkSource)?.x} ${visiblePositions.get(linkSource)?.y} Q ${(visiblePositions.get(linkSource)?.x || 0) + 80} ${(visiblePositions.get(linkSource)?.y || 0) - 80} ${pointerWorld.x} ${pointerWorld.y}`}
+              />
+            )}
             {props.graph.nodes.map((node) => {
               const point = visiblePositions.get(node.id) || { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
               const isActive = node.noteId === props.activeNoteId;
               const isSelected = node.id === selectedNodeId;
               const isNeighbor = nodeStats.neighbors.has(node.id);
+              const isLinkTarget = Boolean(linkSource && node.kind === "note" && node.noteId !== linkSource);
               const isDimmed = Boolean(selectedNodeId) && !isSelected && !isNeighbor;
               const isExpanded = props.expandedNoteIds.includes(node.noteId);
               const radius = node.kind === "note" ? 21 + Math.min(nodeStats.degree.get(node.id) || 0, 7) * 2.2 : 13;
               return (
                 <g
                   key={node.id}
-                  className={`graph-node ${node.kind} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""} ${isNeighbor ? "neighbor" : ""} ${isDimmed ? "dimmed" : ""}`}
+                  className={`graph-node ${node.kind} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""} ${isNeighbor ? "neighbor" : ""} ${isLinkTarget ? "link-target" : ""} ${isDimmed ? "dimmed" : ""}`}
                   transform={`translate(${point.x} ${point.y})`}
                   onPointerDown={(event) => handleNodePointerDown(event, node)}
                   onClick={() => handleNodeClick(node)}
@@ -336,7 +365,7 @@ export function GraphView(props: GraphViewProps) {
       </div>
 
       <footer className="graph-footer">
-        {linkSource ? <span>Choose a target note for {linkSource}</span> : <span>Drag nodes | wheel to zoom | drag empty space to pan | double click note to expand</span>}
+        {linkSource ? <span>Choose a target note for {linkSource}; the red line previews the new connection.</span> : <span>Drag nodes | wheel to zoom | drag empty space to pan | double click note to expand</span>}
       </footer>
     </aside>
   );

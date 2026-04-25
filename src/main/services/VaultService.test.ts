@@ -40,10 +40,12 @@ describe("VaultService", () => {
 
     await service.saveGraphLayout({
       positions: { Alpha: { x: 120, y: 240 } },
+      viewport: { x: 10, y: -20, scale: 1.4 },
       updatedAt: "ignored"
     });
 
     const layout = await service.readGraphLayout();
     expect(layout.positions.Alpha).toEqual({ x: 120, y: 240 });
+    expect(layout.viewport).toEqual({ x: 10, y: -20, scale: 1.4 });
   });
 });

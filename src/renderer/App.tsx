@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GraphFilters, GraphLayout, KnowledgeGraph, NoteDocument, NoteId, SearchResult, VaultState, WikiLinkSuggestion } from "../shared/types";
 import { EditorPane } from "./components/EditorPane";
+import type { BacklinkView } from "./components/EditorPane";
 import { GraphView } from "./components/GraphView";
 import { SearchPanel } from "./components/SearchPanel";
 import { Sidebar } from "./components/Sidebar";
@@ -26,6 +27,21 @@ export function App() {
 
   const allTags = useMemo(() => Array.from(new Set(vault?.notes.flatMap((note) => note.tags) || [])).sort(), [vault]);
   const allFolders = useMemo(() => Array.from(new Set(vault?.notes.map((note) => note.folder).filter(Boolean) || [])).sort(), [vault]);
+  const activeBacklinks = useMemo<BacklinkView[]>(() => {
+    if (!activeNote || !vault) {
+      return [];
+    }
+    return graph.edges
+      .filter((edge) => edge.kind === "backlink" && edge.source === activeNote.id)
+      .map((edge) => {
+        const note = vault.notes.find((item) => item.id === edge.target);
+        return {
+          noteId: edge.target,
+          title: note?.title || edge.target,
+          reason: "Links to this note"
+        };
+      });
+  }, [activeNote, graph.edges, vault]);
 
   const runAction = useCallback(async <T,>(label: string, action: () => Promise<T>): Promise<T | null> => {
     try {
@@ -259,8 +275,10 @@ export function App() {
           content={content}
           mode={mode}
           saveState={saveState}
+          backlinks={activeBacklinks}
           onContentChange={setContent}
           onModeChange={setMode}
+          onOpenBacklink={openNote}
         />
       </section>
       <GraphView

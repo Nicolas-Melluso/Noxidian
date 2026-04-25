@@ -1,15 +1,23 @@
-import type { NoteDocument } from "../../shared/types";
+import type { NoteDocument, NoteId } from "../../shared/types";
+
+export interface BacklinkView {
+  noteId: NoteId;
+  title: string;
+  reason: string;
+}
 
 interface EditorPaneProps {
   note: NoteDocument | null;
   content: string;
   mode: "edit" | "split" | "preview";
   saveState: "idle" | "saving" | "saved" | "error";
+  backlinks: BacklinkView[];
   onContentChange(content: string): void;
   onModeChange(mode: "edit" | "split" | "preview"): void;
+  onOpenBacklink(noteId: NoteId): void;
 }
 
-export function EditorPane({ note, content, mode, saveState, onContentChange, onModeChange }: EditorPaneProps) {
+export function EditorPane({ note, content, mode, saveState, backlinks, onContentChange, onModeChange, onOpenBacklink }: EditorPaneProps) {
   if (!note) {
     return <section className="editor-empty">Select or create a note</section>;
   }
@@ -42,6 +50,22 @@ export function EditorPane({ note, content, mode, saveState, onContentChange, on
           <article className="markdown-preview" dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
         )}
       </div>
+      <aside className="backlinks-panel">
+        <div>
+          <p className="eyebrow">BACKLINKS</p>
+          <strong>{backlinks.length}</strong>
+        </div>
+        {backlinks.length === 0 ? (
+          <span>No notes point here yet.</span>
+        ) : (
+          backlinks.map((backlink) => (
+            <button key={backlink.noteId} onClick={() => onOpenBacklink(backlink.noteId)}>
+              <strong>{backlink.title}</strong>
+              <span>{backlink.reason}</span>
+            </button>
+          ))
+        )}
+      </aside>
     </section>
   );
 }
