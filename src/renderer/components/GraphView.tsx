@@ -1,5 +1,5 @@
 import { PointerEvent, WheelEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { GraphEdge, GraphLayout, GraphNode, KnowledgeGraph, NoteId, WikiLinkSuggestion } from "../../shared/types";
+import type { GraphEdge, GraphLayout, GraphNode, GraphViewSnapshot, KnowledgeGraph, NoteId, WikiLinkSuggestion } from "../../shared/types";
 
 interface GraphViewProps {
   graph: KnowledgeGraph;
@@ -47,6 +47,7 @@ export function GraphView(props: GraphViewProps) {
   const viewportRef = useRef<Viewport>({ x: 0, y: 0, scale: 1 });
   const [pointerWorld, setPointerWorld] = useState<Point | null>(null);
   const [layoutDirty, setLayoutDirty] = useState(false);
+  const graphViews = props.layout?.views || [];
 
   const suggestedLayout = useMemo(() => layoutGraph(props.graph.nodes, props.graph.edges), [props.graph.edges, props.graph.nodes]);
   const visiblePositions = useMemo(() => {
@@ -125,6 +126,48 @@ export function GraphView(props: GraphViewProps) {
     viewportRef.current = nextViewport;
     setViewport(nextViewport);
     persistLayout(nextPositions);
+  };
+
+  const saveNamedView = () => {
+    const name = window.prompt("Graph view name");
+    if (!name?.trim()) {
+      return;
+    }
+    const now = new Date().toISOString();
+    const view: GraphViewSnapshot = {
+      id: slugViewId(name, now),
+      name: name.trim(),
+      positions: Object.fromEntries(positionsRef.current.entries()),
+      viewport: viewportRef.current,
+      createdAt: now,
+      updatedAt: now
+    };
+    props.onSaveLayout({
+      positions: view.positions,
+      viewport: view.viewport,
+      views: [...graphViews.filter((item) => item.name !== view.name), view],
+      updatedAt: now
+    });
+  };
+
+  const applyNamedView = (viewId: string) => {
+    const view = graphViews.find((item) => item.id === viewId);
+    if (!view) {
+      return;
+    }
+    const nextPositions = new Map(Object.entries(view.positions));
+    positionsRef.current = nextPositions;
+    setPositions(nextPositions);
+    if (view.viewport) {
+      viewportRef.current = view.viewport;
+      setViewport(view.viewport);
+    }
+    props.onSaveLayout({
+      positions: view.positions,
+      viewport: view.viewport,
+      views: graphViews,
+      updatedAt: new Date().toISOString()
+    });
   };
 
   const handleNodeClick = (node: GraphNode) => {
@@ -260,9 +303,17 @@ export function GraphView(props: GraphViewProps) {
           <button onClick={() => props.onCreateNote()}>New</button>
           <button className={linkSource ? "armed" : ""} onClick={beginLink}>Link</button>
           <button onClick={props.onSuggestLinks}>AI</button>
+          <button onClick={saveNamedView}>Save view</button>
           <button onClick={resetLayout}>Reset</button>
         </div>
       </header>
+      {graphViews.length > 0 && (
+        <div className="graph-view-strip">
+          {graphViews.map((view) => (
+            <button key={view.id} onClick={() => applyNamedView(view.id)}>{view.name}</button>
+          ))}
+        </div>
+      )}
 
       <div className="graph-stage">
         <svg
@@ -442,6 +493,10 @@ function hash(value: string): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function slugViewId(name: string, timestamp: string): string {
+  return `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${Date.parse(timestamp)}`;
 }
 
 function buildNodeStats(edges: GraphEdge[], selectedNodeId: string | null): { degree: Map<string, number>; neighbors: Set<string> } {

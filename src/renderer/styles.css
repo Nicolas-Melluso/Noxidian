@@ -498,12 +498,28 @@ textarea {
 
 .graph-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .graph-actions button {
   min-width: 54px;
   height: 34px;
+}
+
+.graph-view-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid #1f2935;
+}
+
+.graph-view-strip button {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  border-color: #3a2529;
 }
 
 .graph-actions button.armed {
@@ -762,4 +778,61 @@ textarea {
   color: #a99696;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.palette-launcher {
+  position: fixed;
+  right: 14px;
+  bottom: 52px;
+  z-index: 51;
+  height: 32px;
+  padding: 0 12px;
+  border-color: #3a2529;
+  background: rgba(16, 11, 13, 0.92);
+  color: #f0e6e6;
+}
+
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: start center;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.46);
+}
+
+.command-palette {
+  display: grid;
+  width: min(620px, calc(100vw - 40px));
+  max-height: min(620px, 76vh);
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #3a2529;
+  border-radius: 8px;
+  background: #100b0d;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.56);
+}
+
+.command-palette input {
+  height: 42px;
+}
+
+.command-list {
+  display: grid;
+  gap: 6px;
+  overflow: auto;
+}
+
+.command-list button {
+  display: grid;
+  gap: 4px;
+  min-height: 54px;
+  padding: 10px;
+  text-align: left;
+}
+
+.command-list span {
+  color: #a99696;
+  font-size: 12px;
 }

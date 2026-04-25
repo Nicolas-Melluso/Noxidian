@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "node:path";
 import type { GraphFilters, NoteId } from "../shared/types.js";
+import { AppStateService } from "./services/AppStateService.js";
 import { HeuristicAIProvider } from "./services/AIProvider.js";
 import { GraphService } from "./services/GraphService.js";
 import { SearchService } from "./services/SearchService.js";
@@ -12,6 +13,7 @@ const vaultService = new VaultService();
 const graphService = new GraphService();
 const searchService = new SearchService();
 const aiProvider = new HeuristicAIProvider();
+let appStateService: AppStateService;
 
 async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
@@ -37,6 +39,7 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  appStateService = new AppStateService(app.getPath("userData"));
   registerIpcHandlers();
   await createWindow();
 
@@ -64,13 +67,30 @@ function registerIpcHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) {
       return null;
     }
-    return vaultService.open(result.filePaths[0]);
+    const state = await vaultService.open(result.filePaths[0]);
+    await appStateService.save({ lastVaultPath: state.rootPath });
+    return state;
   });
 
-  ipcMain.handle("vault.openSample", () => {
-    return vaultService.open(path.join(app.getAppPath(), "sample-vault"));
+  ipcMain.handle("vault.openSample", async () => {
+    const state = await vaultService.open(path.join(app.getAppPath(), "sample-vault"));
+    await appStateService.save({ lastVaultPath: state.rootPath });
+    return state;
   });
 
+  ipcMain.handle("vault.openLast", async () => {
+    const state = await appStateService.read();
+    if (!state.lastVaultPath) {
+      return null;
+    }
+    try {
+      return await vaultService.open(state.lastVaultPath);
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle("appState.get", () => appStateService.read());
   ipcMain.handle("vault.get", () => vaultService.current());
   ipcMain.handle("index.refresh", () => vaultService.refreshIndex());
   ipcMain.handle("note.read", (_event, noteId: NoteId) => vaultService.readNote(noteId));

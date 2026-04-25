@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GraphFilters, GraphLayout, KnowledgeGraph, NoteDocument, NoteId, SearchResult, VaultState, WikiLinkSuggestion } from "../shared/types";
 import { EditorPane } from "./components/EditorPane";
 import type { BacklinkView } from "./components/EditorPane";
+import { CommandPalette } from "./components/CommandPalette";
+import type { CommandItem } from "./components/CommandPalette";
 import { GraphView } from "./components/GraphView";
 import { SearchPanel } from "./components/SearchPanel";
 import { Sidebar } from "./components/Sidebar";
@@ -25,6 +27,7 @@ export function App() {
   const [filters, setFilters] = useState<GraphFilters>({ groupBy: "tag", depth: 2 });
   const [mode, setMode] = useState<"edit" | "split" | "preview">("split");
   const [rightPanel, setRightPanel] = useState<"graph" | "roadmap">("graph");
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   const allTags = useMemo(() => Array.from(new Set(vault?.notes.flatMap((note) => note.tags) || [])).sort(), [vault]);
   const allFolders = useMemo(() => Array.from(new Set(vault?.notes.map((note) => note.folder).filter(Boolean) || [])).sort(), [vault]);
@@ -175,12 +178,19 @@ export function App() {
       setError("Electron preload API is not available. Restart the app with npm.cmd start.");
       return;
     }
-    window.noxidian.getVault().then(setVault).catch((caught) => {
-      setError(caught instanceof Error ? caught.message : String(caught));
-      setVault(null);
+    runAction("Restoring workspace", async () => {
+      const currentVault = await window.noxidian.getVault();
+      const restoredVault = currentVault || await window.noxidian.openLastVault();
+      setVault(restoredVault);
+      if (restoredVault?.notes[0]) {
+        const document = await window.noxidian.readNote(restoredVault.notes[0].id);
+        setActiveNote(document);
+        setContent(document.content);
+        setGraphLayout(await window.noxidian.getGraphLayout());
+      }
+      return restoredVault;
     });
-    window.noxidian.getGraphLayout().then(setGraphLayout).catch(() => setGraphLayout(null));
-  }, []);
+  }, [runAction]);
 
   useEffect(() => {
     if (!vault) {
@@ -209,6 +219,17 @@ export function App() {
     return () => window.clearTimeout(timeout);
   }, [activeNote, content, refreshGraph, refreshVault]);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setIsPaletteOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   const patchFilters = (patch: Partial<GraphFilters>) => {
     setStatus("Changed graph filter");
     setFilters((current) => ({ ...current, ...patch }));
@@ -224,6 +245,16 @@ export function App() {
     await createNote(title);
   };
 
+  const commands = useMemo<CommandItem[]>(() => [
+    { id: "open-vault", title: "Open vault", hint: "Choose a local folder", run: () => void openVault() },
+    { id: "open-sample", title: "Open sample vault", hint: "Load the bundled demo vault", run: () => void openSampleVault() },
+    { id: "new-note", title: "New note", hint: "Create a Markdown note", run: () => void createNote() },
+    { id: "show-graph", title: "Show graph", hint: "Switch right panel to graph", run: () => setRightPanel("graph") },
+    { id: "show-roadmap", title: "Show roadmap", hint: "Switch right panel to product roadmap", run: () => setRightPanel("roadmap") },
+    { id: "ai-suggestions", title: "Suggest links", hint: "Analyze active note for missing links", run: () => void loadSuggestions() },
+    { id: "clear-focus", title: "Clear graph focus", hint: "Show the full graph again", run: () => setFilters((current) => ({ ...current, focusNoteId: undefined })) }
+  ], [createNote, loadSuggestions, openSampleVault, openVault]);
+
   if (!vault) {
     return (
       <main className="empty-shell">
@@ -236,6 +267,8 @@ export function App() {
             <button className="secondary-action" onClick={openSampleVault}>Open sample vault</button>
           </div>
           <StatusBar status={status} error={error} />
+          <button className="palette-launcher" onClick={() => setIsPaletteOpen(true)}>Commands</button>
+          <CommandPalette isOpen={isPaletteOpen} commands={commands} onClose={() => setIsPaletteOpen(false)} />
           <CreateNoteDialog
             isOpen={isCreateNoteOpen}
             title={draftNoteTitle}
@@ -262,6 +295,8 @@ export function App() {
         onFilterChange={patchFilters}
       />
       <StatusBar status={status} error={error} />
+      <button className="palette-launcher" onClick={() => setIsPaletteOpen(true)}>Commands</button>
+      <CommandPalette isOpen={isPaletteOpen} commands={commands} onClose={() => setIsPaletteOpen(false)} />
       <CreateNoteDialog
         isOpen={isCreateNoteOpen}
         title={draftNoteTitle}

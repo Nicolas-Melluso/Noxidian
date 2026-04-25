@@ -125,6 +125,7 @@ export class VaultService {
     const nextLayout = {
       positions: layout.positions,
       viewport: layout.viewport,
+      views: layout.views || [],
       updatedAt: new Date().toISOString()
     };
     await writeFile(this.safeMetaPath(LAYOUT_FILE), JSON.stringify(nextLayout, null, 2), "utf8");
@@ -232,6 +233,7 @@ function slugNoteTitle(title: string): string {
 function emptyLayout(): GraphLayout {
   return {
     positions: {},
+    views: [],
     updatedAt: new Date().toISOString()
   };
 }

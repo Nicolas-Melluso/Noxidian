@@ -12,6 +12,10 @@ export interface VaultState {
   notes: NoteSummary[];
 }
 
+export interface AppState {
+  lastVaultPath?: string;
+}
+
 export interface NoteSummary {
   id: NoteId;
   title: string;
@@ -79,6 +83,16 @@ export interface KnowledgeGraph {
 export interface GraphLayout {
   positions: Record<string, { x: number; y: number }>;
   viewport?: { x: number; y: number; scale: number };
+  views?: GraphViewSnapshot[];
+  updatedAt: string;
+}
+
+export interface GraphViewSnapshot {
+  id: string;
+  name: string;
+  positions: Record<string, { x: number; y: number }>;
+  viewport?: { x: number; y: number; scale: number };
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -120,6 +134,8 @@ export interface AICluster {
 export interface NoxidianApi {
   openVault(): Promise<VaultState | null>;
   openSampleVault(): Promise<VaultState>;
+  openLastVault(): Promise<VaultState | null>;
+  getAppState(): Promise<AppState>;
   getVault(): Promise<VaultState | null>;
   readNote(noteId: NoteId): Promise<NoteDocument>;
   writeNote(noteId: NoteId, content: string): Promise<NoteDocument>;

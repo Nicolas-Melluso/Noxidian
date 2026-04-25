@@ -4,6 +4,8 @@ import type { GraphFilters, NoteId, NoxidianApi } from "../shared/types.js";
 const api: NoxidianApi = {
   openVault: () => ipcRenderer.invoke("vault.open"),
   openSampleVault: () => ipcRenderer.invoke("vault.openSample"),
+  openLastVault: () => ipcRenderer.invoke("vault.openLast"),
+  getAppState: () => ipcRenderer.invoke("appState.get"),
   getVault: () => ipcRenderer.invoke("vault.get"),
   readNote: (noteId: NoteId) => ipcRenderer.invoke("note.read", noteId),
   writeNote: (noteId: NoteId, content: string) => ipcRenderer.invoke("note.write", noteId, content),

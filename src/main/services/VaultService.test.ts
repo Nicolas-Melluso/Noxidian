@@ -41,11 +41,20 @@ describe("VaultService", () => {
     await service.saveGraphLayout({
       positions: { Alpha: { x: 120, y: 240 } },
       viewport: { x: 10, y: -20, scale: 1.4 },
+      views: [{
+        id: "main",
+        name: "Main",
+        positions: { Alpha: { x: 120, y: 240 } },
+        viewport: { x: 10, y: -20, scale: 1.4 },
+        createdAt: "2026-04-25T00:00:00.000Z",
+        updatedAt: "2026-04-25T00:00:00.000Z"
+      }],
       updatedAt: "ignored"
     });
 
     const layout = await service.readGraphLayout();
     expect(layout.positions.Alpha).toEqual({ x: 120, y: 240 });
     expect(layout.viewport).toEqual({ x: 10, y: -20, scale: 1.4 });
+    expect(layout.views?.[0]?.name).toBe("Main");
   });
 });
