@@ -1,0 +1,307 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { GraphFilters, KnowledgeGraph, NoteDocument, NoteId, SearchResult, VaultState } from "../shared/types";
+import { EditorPane } from "./components/EditorPane";
+import { GraphView } from "./components/GraphView";
+import { SearchPanel } from "./components/SearchPanel";
+import { Sidebar } from "./components/Sidebar";
+
+type SaveState = "idle" | "saving" | "saved" | "error";
+
+export function App() {
+  const [vault, setVault] = useState<VaultState | null>(null);
+  const [activeNote, setActiveNote] = useState<NoteDocument | null>(null);
+  const [content, setContent] = useState("");
+  const [graph, setGraph] = useState<KnowledgeGraph>({ nodes: [], edges: [] });
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [status, setStatus] = useState<string>("Ready");
+  const [error, setError] = useState<string | null>(null);
+  const [draftNoteTitle, setDraftNoteTitle] = useState("");
+  const [isCreateNoteOpen, setIsCreateNoteOpen] = useState(false);
+  const [expandedNoteIds, setExpandedNoteIds] = useState<NoteId[]>([]);
+  const [filters, setFilters] = useState<GraphFilters>({ groupBy: "tag", depth: 2 });
+  const [mode, setMode] = useState<"edit" | "split" | "preview">("split");
+
+  const allTags = useMemo(() => Array.from(new Set(vault?.notes.flatMap((note) => note.tags) || [])).sort(), [vault]);
+  const allFolders = useMemo(() => Array.from(new Set(vault?.notes.map((note) => note.folder).filter(Boolean) || [])).sort(), [vault]);
+
+  const runAction = useCallback(async <T,>(label: string, action: () => Promise<T>): Promise<T | null> => {
+    try {
+      setStatus(label);
+      setError(null);
+      const result = await action();
+      setStatus("Ready");
+      return result;
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      setStatus("Error");
+      return null;
+    }
+  }, []);
+
+  const refreshGraph = useCallback(async (nextFilters = filters) => {
+    const nextGraph = await window.noxidian.getGraph({
+      ...nextFilters,
+      expandedNoteIds,
+      focusNoteId: activeNote?.id
+    });
+    setGraph(nextGraph);
+  }, [activeNote?.id, expandedNoteIds, filters]);
+
+  const refreshVault = useCallback(async () => {
+    return runAction("Refreshing vault", async () => {
+      const nextVault = await window.noxidian.refreshIndex();
+      setVault(nextVault);
+      return nextVault;
+    });
+  }, [runAction]);
+
+  const openVaultFrom = useCallback(async (loader: () => Promise<VaultState | null>) => {
+    await runAction("Opening vault", async () => {
+      const nextVault = await loader();
+      setVault(nextVault);
+      if (nextVault?.notes[0]) {
+        const document = await window.noxidian.readNote(nextVault.notes[0].id);
+        setActiveNote(document);
+        setContent(document.content);
+      }
+      return nextVault;
+    });
+  }, [runAction]);
+
+  const openVault = useCallback(async () => {
+    setStatus("Clicked Open folder");
+    await openVaultFrom(() => window.noxidian.openVault());
+  }, [openVaultFrom]);
+
+  const openSampleVault = useCallback(async () => {
+    setStatus("Clicked Open sample vault");
+    await openVaultFrom(() => window.noxidian.openSampleVault());
+  }, [openVaultFrom]);
+
+  const openNote = useCallback(async (noteId: NoteId) => {
+    await runAction("Opening note", async () => {
+      const document = await window.noxidian.readNote(noteId);
+      setActiveNote(document);
+      setContent(document.content);
+      setFilters((current) => ({ ...current, focusNoteId: noteId }));
+      return document;
+    });
+  }, [runAction]);
+
+  const createNote = useCallback(async (title?: string) => {
+    if (!title) {
+      setStatus("Clicked New note");
+      setDraftNoteTitle("");
+      setIsCreateNoteOpen(true);
+      return;
+    }
+    const noteTitle = title;
+    if (!noteTitle.trim()) {
+      return;
+    }
+    await runAction("Creating note", async () => {
+      const document = await window.noxidian.createNote(noteTitle);
+      setActiveNote(document);
+      setContent(document.content);
+      await refreshVault();
+      await refreshGraph();
+      return document;
+    });
+  }, [refreshGraph, refreshVault, runAction]);
+
+  const createGraphLink = useCallback(async (source: NoteId, target: NoteId) => {
+    await runAction("Creating graph link", async () => {
+      const nextGraph = await window.noxidian.createGraphLink(source, target);
+      setGraph(nextGraph);
+      await refreshVault();
+      if (activeNote?.id === source) {
+        const document = await window.noxidian.readNote(source);
+        setActiveNote(document);
+        setContent(document.content);
+      }
+      return nextGraph;
+    });
+  }, [activeNote?.id, refreshVault, runAction]);
+
+  const runSearch = useCallback(async (query: string) => {
+    const results = await runAction("Searching", () => window.noxidian.search(query));
+    setSearchResults(results || []);
+    setFilters((current) => ({ ...current, query }));
+  }, [runAction]);
+
+  useEffect(() => {
+    if (!window.noxidian) {
+      setError("Electron preload API is not available. Restart the app with npm.cmd start.");
+      return;
+    }
+    window.noxidian.getVault().then(setVault).catch((caught) => {
+      setError(caught instanceof Error ? caught.message : String(caught));
+      setVault(null);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!vault) {
+      setGraph({ nodes: [], edges: [] });
+      return;
+    }
+    refreshGraph();
+  }, [expandedNoteIds, filters, refreshGraph, vault]);
+
+  useEffect(() => {
+    if (!activeNote || content === activeNote.content) {
+      return;
+    }
+    setSaveState("saving");
+    const timeout = window.setTimeout(async () => {
+      try {
+        const saved = await window.noxidian.writeNote(activeNote.id, content);
+        setActiveNote(saved);
+        await refreshVault();
+        await refreshGraph();
+        setSaveState("saved");
+      } catch {
+        setSaveState("error");
+      }
+    }, 650);
+    return () => window.clearTimeout(timeout);
+  }, [activeNote, content, refreshGraph, refreshVault]);
+
+  const patchFilters = (patch: Partial<GraphFilters>) => {
+    setStatus("Changed graph filter");
+    setFilters((current) => ({ ...current, ...patch }));
+  };
+
+  const confirmCreateNote = async () => {
+    const title = draftNoteTitle.trim();
+    if (!title) {
+      setError("Write a note title first.");
+      return;
+    }
+    setIsCreateNoteOpen(false);
+    await createNote(title);
+  };
+
+  if (!vault) {
+    return (
+      <main className="empty-shell">
+        <section className="empty-panel">
+          <p className="eyebrow">NOXIDIAN</p>
+          <h1>Open a local vault</h1>
+          <p>Markdown files stay on disk. The graph becomes your workspace.</p>
+          <div className="empty-actions">
+            <button className="primary-action" onClick={openVault}>Open folder</button>
+            <button className="secondary-action" onClick={openSampleVault}>Open sample vault</button>
+          </div>
+          <StatusBar status={status} error={error} />
+          <CreateNoteDialog
+            isOpen={isCreateNoteOpen}
+            title={draftNoteTitle}
+            onTitleChange={setDraftNoteTitle}
+            onCancel={() => setIsCreateNoteOpen(false)}
+            onConfirm={confirmCreateNote}
+          />
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="app-shell">
+      <Sidebar
+        vault={vault}
+        activeNoteId={activeNote?.id}
+        allTags={allTags}
+        allFolders={allFolders}
+        filters={filters}
+        onOpenVault={openVault}
+        onOpenNote={openNote}
+        onCreateNote={createNote}
+        onFilterChange={patchFilters}
+      />
+      <StatusBar status={status} error={error} />
+      <CreateNoteDialog
+        isOpen={isCreateNoteOpen}
+        title={draftNoteTitle}
+        onTitleChange={setDraftNoteTitle}
+        onCancel={() => setIsCreateNoteOpen(false)}
+        onConfirm={confirmCreateNote}
+      />
+      <section className="workbench">
+        <SearchPanel results={searchResults} onSearch={runSearch} onOpenNote={openNote} />
+        <EditorPane
+          note={activeNote}
+          content={content}
+          mode={mode}
+          saveState={saveState}
+          onContentChange={setContent}
+          onModeChange={setMode}
+        />
+      </section>
+      <GraphView
+        graph={graph}
+        activeNoteId={activeNote?.id}
+        expandedNoteIds={expandedNoteIds}
+        onOpenNote={openNote}
+        onCreateNote={createNote}
+        onCreateLink={createGraphLink}
+        onToggleExpand={(noteId) =>
+          setExpandedNoteIds((current) =>
+            current.includes(noteId) ? current.filter((id) => id !== noteId) : [...current, noteId]
+          )
+        }
+      />
+    </main>
+  );
+}
+
+interface CreateNoteDialogProps {
+  isOpen: boolean;
+  title: string;
+  onTitleChange(title: string): void;
+  onCancel(): void;
+  onConfirm(): void;
+}
+
+function CreateNoteDialog({ isOpen, title, onTitleChange, onCancel, onConfirm }: CreateNoteDialogProps) {
+  if (!isOpen) {
+    return null;
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onCancel}>
+      <section className="modal" onMouseDown={(event) => event.stopPropagation()}>
+        <p className="eyebrow">NEW NOTE</p>
+        <h2>Create note</h2>
+        <input
+          autoFocus
+          value={title}
+          placeholder="Note title"
+          onChange={(event) => onTitleChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              onConfirm();
+            }
+            if (event.key === "Escape") {
+              onCancel();
+            }
+          }}
+        />
+        <div className="modal-actions">
+          <button className="secondary-action" onClick={onCancel}>Cancel</button>
+          <button className="primary-action" onClick={onConfirm}>Create</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function StatusBar({ status, error }: { status: string; error: string | null }) {
+  return (
+    <div className={error ? "status-bar error" : "status-bar"}>
+      {error || status}
+    </div>
+  );
+}
